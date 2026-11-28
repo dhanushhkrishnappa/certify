@@ -7,7 +7,9 @@ import { RAGService } from "../ai/rag.service.js";
 import {
   AiProviderService,
   extractPreviousTutorQuestions,
+  generateIntelligentSocraticFallback,
   type ProgressionTransitionNotice,
+  type TutorStreamContext,
 } from "../ai/ai.provider.js";
 import { DriftDetectionService } from "../ai/drift.service.js";
 import { RubricEvaluatorService } from "../ai/rubric.evaluator.js";
@@ -1182,63 +1184,90 @@ sessionsHonoRouter.post(
           });
         }
 
-        const aiResult = await AiProviderService.streamTutorReply(
-          {
-            courseTitle:
-              learningSession.enrollment.courseVersion.course.title,
-            moduleTitle: learningSession.chapter.module.title,
-            moduleOrder: currentModuleOrder,
-            chapterTitle: cleanTitle(learningSession.chapter.title),
-            sectionTitle: activeSection?.title || "1. Core Intuition",
-            sectionType: activeSection?.sectionType || "CONCEPT_INTUITION",
-            sectionObjective:
-              activeSection?.objective ||
-              "Build first-principles conceptual mastery.",
-            sectionOrder: activeSection?.sequenceOrder || 1,
-            totalSections: learningSession.chapter.sections.length || 4,
-            conceptName: targetConcept?.name ?? learningSession.chapter.title,
-            teachingContent: sectionTeachingContent,
-            ragContextChunks: ragChunks,
-            currentMastery: currentPMastery,
-            tier: learningSession.enrollment.currentTier,
-            turnNumber: historyChronological.length + 1,
-            lastTutorQuestion,
-            previousTutorQuestions,
-            targetCriterion,
-            justDemonstratedCriteria:
-              persistedRubric?.newlyDemonstratedStatements || [],
-            unmetCriteria,
-            demonstratedCriteria,
-            detectedMisconception,
-            progressionTransition,
-            driftWarning: driftResult.isDrift
-              ? {
-                  driftType: driftResult.driftType || "OFF_TOPIC",
-                  targetModuleTitle: driftResult.targetModuleTitle,
-                  message: driftResult.redirectMessage || "",
-                }
-              : null,
-            userMessage: trimmedContent,
-            history: historyChronological.map((m) => ({
-              role: m.sender === "LEARNER" ? "user" : "assistant",
-              content: m.content,
-            })),
-          },
-          async (tokenChunk) => {
-            fullAiResponse += tokenChunk;
+        const streamContext: TutorStreamContext = {
+          courseTitle:
+            learningSession.enrollment.courseVersion.course.title,
+          moduleTitle: learningSession.chapter.module.title,
+          moduleOrder: currentModuleOrder,
+          chapterTitle: cleanTitle(learningSession.chapter.title),
+          sectionTitle: activeSection?.title || "1. Core Intuition",
+          sectionType: activeSection?.sectionType || "CONCEPT_INTUITION",
+          sectionObjective:
+            activeSection?.objective ||
+            "Build first-principles conceptual mastery.",
+          sectionOrder: activeSection?.sequenceOrder || 1,
+          totalSections: learningSession.chapter.sections.length || 4,
+          conceptName: targetConcept?.name ?? learningSession.chapter.title,
+          teachingContent: sectionTeachingContent,
+          ragContextChunks: ragChunks,
+          currentMastery: currentPMastery,
+          tier: learningSession.enrollment.currentTier,
+          turnNumber: historyChronological.length + 1,
+          lastTutorQuestion,
+          previousTutorQuestions,
+          targetCriterion,
+          justDemonstratedCriteria:
+            persistedRubric?.newlyDemonstratedStatements || [],
+          unmetCriteria,
+          demonstratedCriteria,
+          detectedMisconception,
+          progressionTransition,
+          driftWarning: driftResult.isDrift
+            ? {
+                driftType: driftResult.driftType || "OFF_TOPIC",
+                targetModuleTitle: driftResult.targetModuleTitle,
+                message: driftResult.redirectMessage || "",
+              }
+            : null,
+          userMessage: trimmedContent,
+          history: historyChronological.map((m) => ({
+            role: m.sender === "LEARNER" ? "user" : "assistant",
+            content: m.content,
+          })),
+        };
+
+        let aiResult: any;
+        try {
+          aiResult = await AiProviderService.streamTutorReply(
+            streamContext,
+            async (tokenChunk) => {
+              fullAiResponse += tokenChunk;
+              await stream.writeSSE({
+                event: "token",
+                data: JSON.stringify({ chunk: tokenChunk }),
+              });
+            }
+          );
+        } catch (streamErr: any) {
+          console.error(
+            "[sessions.hono] streamTutorReply caught error inside streamSSE, executing bulletproof in-stream fallback:",
+            streamErr?.message || streamErr
+          );
+          const fallbackText = generateIntelligentSocraticFallback(streamContext);
+          const words = fallbackText.split(/(?=[ \n])/);
+          fullAiResponse = "";
+          for (const word of words) {
+            fullAiResponse += word;
             await stream.writeSSE({
               event: "token",
-              data: JSON.stringify({ chunk: tokenChunk }),
+              data: JSON.stringify({ chunk: word }),
             });
           }
-        );
+          aiResult = {
+            fullText: fullAiResponse,
+            modelUsed: "socratic-curriculum-engine-v3",
+            model: "socratic-curriculum-engine-v3",
+            promptVersion: "2026.2",
+            provider: "curriculum-fallback",
+          };
+        }
 
         // Save complete Tutor response to database
         const aiMessage = await prisma.chatMessage.create({
           data: {
             sessionId: learningSession.id,
             sender: "AI_TUTOR",
-            content: aiResult.fullText || fullAiResponse,
+            content: aiResult?.fullText || fullAiResponse,
           },
         });
 
@@ -1385,59 +1414,86 @@ sessionsHonoRouter.post(
         : [];
 
       return streamSSE(c, async (stream) => {
-        const aiResult = await AiProviderService.streamTutorReply(
-          {
-            courseTitle: course?.title || "Python Fundamentals",
-            moduleTitle: firstModule?.title || "Module 01: Python Foundations",
-            moduleOrder: 1,
-            chapterTitle:
-              cleanTitle(firstChapter?.title) ||
-              "Python Execution Model, REPL, Scripts & Indentation",
-            sectionTitle:
-              firstSection?.title || "1. Core Intuition & Mental Model",
-            sectionType: firstSection?.sectionType || "CONCEPT_INTUITION",
-            sectionObjective:
-              firstSection?.objective ||
-              "Build an accurate first-principles mental model.",
-            sectionOrder: firstSection?.sequenceOrder || 1,
-            totalSections: firstChapter?.sections?.length || 4,
-            conceptName:
-              firstConcept?.name ||
-              "Python Execution Model, REPL, Scripts & Indentation",
-            teachingContent:
-              firstSection?.content ||
-              firstChapter?.teachingContent ||
-              "Focus on first-principles software engineering concepts, runtime mechanics, and clean syntax.",
-            ragContextChunks: ragChunks,
-            currentMastery: 0.25,
-            tier: "EASY",
-            turnNumber: sanitizedHistory.length + 1,
-            previousTutorQuestions:
-              extractPreviousTutorQuestions(sanitizedHistory),
-            targetCriterion: allCriteria[0]
-              ? {
-                  code: allCriteria[0].criterionCode || null,
-                  statement: allCriteria[0].criterionStatement,
-                  cognitiveLevel: allCriteria[0].cognitiveLevel || "EXPLAIN",
-                }
-              : null,
-            unmetCriteria: allCriteria.map((cr) => cr.criterionStatement),
-            userMessage: message.trim(),
-            history: sanitizedHistory,
-          },
-          async (tokenChunk) => {
-            await stream.writeSSE({
-              event: "token",
-              data: JSON.stringify({ chunk: tokenChunk }),
-            });
+        const streamContext: TutorStreamContext = {
+          courseTitle: course?.title || "Python Fundamentals",
+          moduleTitle: firstModule?.title || "Module 01: Python Foundations",
+          moduleOrder: 1,
+          chapterTitle:
+            cleanTitle(firstChapter?.title) ||
+            "Python Execution Model, REPL, Scripts & Indentation",
+          sectionTitle:
+            firstSection?.title || "1. Core Intuition & Mental Model",
+          sectionType: firstSection?.sectionType || "CONCEPT_INTUITION",
+          sectionObjective:
+            firstSection?.objective ||
+            "Build an accurate first-principles mental model.",
+          sectionOrder: firstSection?.sequenceOrder || 1,
+          totalSections: firstChapter?.sections?.length || 4,
+          conceptName:
+            firstConcept?.name ||
+            "Python Execution Model, REPL, Scripts & Indentation",
+          teachingContent:
+            firstSection?.content ||
+            firstChapter?.teachingContent ||
+            "Focus on first-principles software engineering concepts, runtime mechanics, and clean syntax.",
+          ragContextChunks: ragChunks,
+          currentMastery: 0.25,
+          tier: "EASY",
+          turnNumber: sanitizedHistory.length + 1,
+          previousTutorQuestions:
+            extractPreviousTutorQuestions(sanitizedHistory),
+          targetCriterion: allCriteria[0]
+            ? {
+                code: allCriteria[0].criterionCode || null,
+                statement: allCriteria[0].criterionStatement,
+                cognitiveLevel: allCriteria[0].cognitiveLevel || "EXPLAIN",
+              }
+            : null,
+          unmetCriteria: allCriteria.map((cr) => cr.criterionStatement),
+          userMessage: message.trim(),
+          history: sanitizedHistory,
+        };
+
+        let aiResult: any;
+        let streamedAny = false;
+        try {
+          aiResult = await AiProviderService.streamTutorReply(
+            streamContext,
+            async (tokenChunk) => {
+              streamedAny = true;
+              await stream.writeSSE({
+                event: "token",
+                data: JSON.stringify({ chunk: tokenChunk }),
+              });
+            }
+          );
+        } catch (streamErr: any) {
+          console.error(
+            "[courses/:slug/chat] streamTutorReply caught error inside streamSSE, executing in-stream fallback:",
+            streamErr?.message || streamErr
+          );
+          if (!streamedAny) {
+            const fallbackText = generateIntelligentSocraticFallback(streamContext);
+            const words = fallbackText.split(/(?=[ \n])/);
+            for (const word of words) {
+              await stream.writeSSE({
+                event: "token",
+                data: JSON.stringify({ chunk: word }),
+              });
+            }
+            aiResult = {
+              fullText: fallbackText,
+              provider: "curriculum-fallback",
+              model: "socratic-curriculum-engine-v3",
+            };
           }
-        );
+        }
 
         await stream.writeSSE({
           event: "done",
           data: JSON.stringify({
-            provider: aiResult.provider,
-            model: aiResult.model,
+            provider: aiResult?.provider || "curriculum-fallback",
+            model: aiResult?.model || "socratic-curriculum-engine-v3",
           }),
         });
       });

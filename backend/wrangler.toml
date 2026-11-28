@@ -18,10 +18,11 @@ RULE_VERSION = "2026.1"
 PROMPT_VERSION = "2026-10-v1"
 ED25519_KEY_ID = "certify-2026-key-1"
 AI_PROVIDER = "gemini"
-GEMINI_TUTOR_MODEL = "gemini-2.5-flash"
-GEMINI_EVALUATOR_MODEL = "gemini-2.5-flash"
-GROQ_TUTOR_MODEL = "llama-3.3-70b-versatile"
-GROQ_EVALUATOR_MODEL = "llama-3.3-70b-versatile"
+GEMINI_TUTOR_MODEL = "gemini-3-flash-preview"
+GEMINI_EVALUATOR_MODEL = "gemini-3-flash-preview"
+GROQ_TUTOR_MODEL = "openai/gpt-oss-120b"
+GROQ_EVALUATOR_MODEL = "openai/gpt-oss-120b"
+ALLOW_DEV_AI_FALLBACK = "true"
 
 # Production bindings to be bound in Cloudflare dashboard
 # [[r2_buckets]]

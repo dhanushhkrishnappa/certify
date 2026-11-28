@@ -3,6 +3,9 @@ import { config, normalizeGeminiModel as configNormalizeGeminiModel } from "../.
 import { RubricEvaluatorService, type RubricCriterionInput } from "./rubric.evaluator.js";
 
 const VALID_GEMINI_MODELS = new Set([
+  "gemini-3-flash-preview",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash",
   "gemini-2.5-flash",
   "gemini-2.5-pro",
   "gemini-2.5-flash-lite",
@@ -11,18 +14,33 @@ const VALID_GEMINI_MODELS = new Set([
 
 export function normalizeGeminiModel(
   rawModel: string | undefined,
-  fallback = "gemini-2.5-flash"
+  fallback = "gemini-3-flash-preview"
 ): string {
   if (typeof configNormalizeGeminiModel === "function" && rawModel) {
-    const res = configNormalizeGeminiModel(rawModel);
+    const res = configNormalizeGeminiModel(rawModel, fallback);
     if (VALID_GEMINI_MODELS.has(res)) return res;
   }
   if (!rawModel) return fallback;
   const trimmed = rawModel.trim();
   if (VALID_GEMINI_MODELS.has(trimmed)) return trimmed;
-  if (trimmed.includes("lite")) return "gemini-2.5-flash-lite";
+  if (trimmed.includes("preview")) return "gemini-3-flash-preview";
+  if (trimmed.includes("3.8")) return "gemini-3.8-flash";
+  if (trimmed.includes("3.5")) return "gemini-3.5-flash";
   if (trimmed.includes("pro")) return "gemini-2.5-pro";
   return fallback;
+}
+
+/**
+ * Multi-API Key Support & Rotation Pool:
+ * Extracts individual API keys from comma-separated string (e.g. "key1,key2,key3").
+ * Used to automatically rotate keys on HTTP 429 rate limits or 403 quota exhaustion.
+ */
+export function parseApiKeyPool(rawKeys: string | undefined): string[] {
+  if (!rawKeys) return [];
+  return rawKeys
+    .split(",")
+    .map((k) => k.trim())
+    .filter((k) => k.length > 0 && !k.startsWith("#"));
 }
 
 export class AIProviderError extends Error {
@@ -569,97 +587,123 @@ export class AIProvider {
       { role: "user", parts: [{ text: userMessage }] },
     ];
 
+    const apiKeyPool = parseApiKeyPool(config.geminiApiKey);
+    if (apiKeyPool.length === 0) {
+      throw new AIProviderError("GEMINI_API_KEY is not configured", 503);
+    }
+
     const primaryModel = normalizeGeminiModel(
-      config.geminiTutorModel || (config as any).geminiModel
+      config.geminiTutorModel || (config as any).geminiModel,
+      "gemini-3-flash-preview"
     );
     const candidateModels = Array.from(
-      new Set([primaryModel, "gemini-2.5-flash", "gemini-2.0-flash"])
+      new Set([primaryModel, "gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash"])
     );
 
     let lastError: any = null;
 
     for (const model of candidateModels) {
       if (signal?.aborted) break;
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${config.geminiApiKey}&alt=sse`;
 
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: systemPrompt }],
-            },
-            contents,
-            generationConfig: {
-              maxOutputTokens: 1200,
-              temperature: 0.35,
-            },
-          }),
-          signal,
-        });
+      for (let kIdx = 0; kIdx < apiKeyPool.length; kIdx++) {
+        if (signal?.aborted) break;
+        const currentKey = apiKeyPool[kIdx];
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${currentKey}&alt=sse`;
 
-        if (!res.ok) {
-          const errText = await res.text().catch(() => "");
-          if (res.status === 503 || res.status === 429) {
-            await new Promise((r) => setTimeout(r, 300));
-            continue;
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              system_instruction: {
+                parts: [{ text: systemPrompt }],
+              },
+              contents,
+              generationConfig: {
+                maxOutputTokens: 1200,
+                temperature: 0.35,
+              },
+            }),
+            signal,
+          });
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              console.warn(
+                `[Gemini] Model ${model} returned HTTP ${res.status}. ${
+                  kIdx + 1 < apiKeyPool.length
+                    ? "Rotating to backup Gemini API key..."
+                    : "Exhausted key pool for this model, trying candidate model..."
+                }`
+              );
+              lastError = new AIProviderError(
+                `Gemini API (${model}) HTTP ${res.status} - ${errText}`,
+                res.status === 429 ? 429 : 503
+              );
+              continue;
+            }
+            if (res.status === 404) {
+              console.warn(`[Gemini] Model ${model} returned HTTP 404 (retired). Trying next candidate model...`);
+              lastError = new AIProviderError(`Gemini model ${model} retired (404)`, 404);
+              break;
+            }
+            throw new AIProviderError(
+              `Gemini API error (${model}): HTTP ${res.status} - ${errText}`,
+              502
+            );
           }
-          throw new AIProviderError(
-            `Gemini API error (${model}): HTTP ${res.status} - ${errText}`,
-            502
-          );
-        }
 
-        const reader = res.body?.getReader();
-        if (!reader) throw new AIProviderError("Gemini stream body unavailable", 502);
-        const decoder = new TextDecoder();
-        let fullText = "";
-        let buffer = "";
+          const reader = res.body?.getReader();
+          if (!reader) throw new AIProviderError("Gemini stream body unavailable", 502);
+          const decoder = new TextDecoder();
+          let fullText = "";
+          let buffer = "";
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const dataStr = trimmed.slice(5).trim();
-            if (!dataStr || dataStr === "[DONE]") continue;
-            try {
-              const eventObj = JSON.parse(dataStr);
-              const candidateText =
-                eventObj.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (candidateText) {
-                fullText += candidateText;
-                await onChunk(candidateText);
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
+              const dataStr = trimmed.slice(5).trim();
+              if (!dataStr || dataStr === "[DONE]") continue;
+              try {
+                const eventObj = JSON.parse(dataStr);
+                const candidateText =
+                  eventObj.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (candidateText) {
+                  fullText += candidateText;
+                  await onChunk(candidateText);
+                }
+              } catch {
+                // skip partial SSE line
               }
-            } catch {
-              // skip partial SSE line
             }
           }
-        }
 
-        if (fullText.trim().length > 0) {
-          return {
-            fullText,
-            modelUsed: model,
-            model,
-            promptVersion: config.promptVersion || "2026.2",
-            provider: "gemini",
-          };
+          if (fullText.trim().length > 0) {
+            return {
+              fullText,
+              modelUsed: model,
+              model,
+              promptVersion: config.promptVersion || "2026.2",
+              provider: "gemini",
+            };
+          }
+        } catch (err: any) {
+          if (err.name === "AbortError") throw err;
+          lastError = err;
         }
-      } catch (err: any) {
-        if (err.name === "AbortError") throw err;
-        lastError = err;
       }
     }
 
     throw (
       lastError ||
-      new AIProviderError("All Gemini tutor models exhausted or unavailable", 503)
+      new AIProviderError("All Gemini tutor models and keys exhausted or unavailable", 503)
     );
   }
 
@@ -686,15 +730,15 @@ export class AIProvider {
       { role: "user", content: userMessage },
     ];
 
-    const apiKey = (config as any).groqApiKey;
-    if (!apiKey) {
+    const apiKeyPool = parseApiKeyPool((config as any).groqApiKey);
+    if (apiKeyPool.length === 0) {
       throw new AIProviderError("GROQ_API_KEY is not configured", 503);
     }
 
     const configuredModel =
-      config.groqTutorModel || (config as any).groqModel || "llama-3.3-70b-versatile";
+      config.groqTutorModel || (config as any).groqModel || "openai/gpt-oss-120b";
     const candidateModels = Array.from(
-      new Set([configuredModel, "llama-3.3-70b-versatile", "llama-3.1-8b-instant"])
+      new Set([configuredModel, "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"])
     );
 
     let lastError: any = null;
@@ -702,7 +746,7 @@ export class AIProvider {
     for (const model of candidateModels) {
       if (signal?.aborted) break;
       const isReasoningModel =
-        model.includes("r1") || model.includes("reasoning");
+        model.includes("r1") || model.includes("reasoning") || model.includes("120b");
       const max_tokens = isReasoningModel ? 2048 : 1024;
       const requestBody: any = {
         model,
@@ -711,75 +755,95 @@ export class AIProvider {
         max_tokens,
         stream: true,
       };
-      if (isReasoningModel) {
+      if (model.includes("r1")) {
         requestBody.reasoning_effort = "low";
       }
 
-      try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify(requestBody),
-          signal,
-        });
+      for (let kIdx = 0; kIdx < apiKeyPool.length; kIdx++) {
+        if (signal?.aborted) break;
+        const currentKey = apiKeyPool[kIdx];
 
-        if (!res.ok) {
-          const errText = await res.text().catch(() => "");
-          if (res.status === 503 || res.status === 429) {
-            await new Promise((r) => setTimeout(r, 300));
-            continue;
+        try {
+          const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${currentKey}`,
+            },
+            body: JSON.stringify(requestBody),
+            signal,
+          });
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              console.warn(
+                `[Groq] Model ${model} returned HTTP ${res.status}. ${
+                  kIdx + 1 < apiKeyPool.length
+                    ? "Rotating to backup Groq key..."
+                    : "Exhausted key pool for this model, trying candidate model..."
+                }`
+              );
+              lastError = new AIProviderError(
+                `Groq API rate limit (${model}): HTTP ${res.status} - ${errText}`,
+                res.status === 429 ? 429 : 503
+              );
+              continue;
+            }
+            if (res.status === 404 || res.status === 400) {
+              console.warn(`[Groq] Model ${model} returned HTTP ${res.status} (decommissioned). Trying next candidate model...`);
+              lastError = new AIProviderError(`Groq model ${model} unsupported (${res.status})`, res.status);
+              break;
+            }
+            throw new AIProviderError(
+              `Groq API error (${model}): HTTP ${res.status} - ${errText}`,
+              502
+            );
           }
-          throw new AIProviderError(
-            `Groq API error (${model}): HTTP ${res.status} - ${errText}`,
-            502
-          );
-        }
 
-        const reader = res.body?.getReader();
-        if (!reader) throw new AIProviderError("Groq stream body unavailable", 502);
-        const decoder = new TextDecoder();
-        let fullText = "";
-        let buffer = "";
+          const reader = res.body?.getReader();
+          if (!reader) throw new AIProviderError("Groq stream body unavailable", 502);
+          const decoder = new TextDecoder();
+          let fullText = "";
+          let buffer = "";
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const dataStr = trimmed.slice(5).trim();
-            if (!dataStr || dataStr === "[DONE]") continue;
-            try {
-              const eventObj = JSON.parse(dataStr);
-              const delta = eventObj.choices?.[0]?.delta?.content;
-              if (delta) {
-                fullText += delta;
-                await onChunk(delta);
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
+              const dataStr = trimmed.slice(5).trim();
+              if (!dataStr || dataStr === "[DONE]") continue;
+              try {
+                const eventObj = JSON.parse(dataStr);
+                const delta = eventObj.choices?.[0]?.delta?.content;
+                if (delta) {
+                  fullText += delta;
+                  await onChunk(delta);
+                }
+              } catch {
+                // skip
               }
-            } catch {
-              // skip
             }
           }
-        }
 
-        if (fullText.trim().length > 0) {
-          return {
-            fullText,
-            modelUsed: model,
-            model,
-            promptVersion: config.promptVersion || "2026.2",
-            provider: "groq",
-          };
+          if (fullText.trim().length > 0) {
+            return {
+              fullText,
+              modelUsed: model,
+              model,
+              promptVersion: config.promptVersion || "2026.2",
+              provider: "groq",
+            };
+          }
+        } catch (err: any) {
+          if (err.name === "AbortError") throw err;
+          lastError = err;
         }
-      } catch (err: any) {
-        if (err.name === "AbortError") throw err;
-        lastError = err;
       }
     }
 
@@ -861,11 +925,14 @@ export class AIProvider {
         return { ...gemRes, model: gemRes.modelUsed };
       } catch (geminiErr: any) {
         if (geminiErr.name === "AbortError") throw geminiErr;
+        console.warn("[AIProvider] Gemini primary stream failed, attempting Groq fallback:", geminiErr?.message || geminiErr);
         if (Boolean((config as any).groqApiKey)) {
           try {
             const groqRes = await this.streamGroqReply(context, onChunk, signal);
             return { ...groqRes, model: groqRes.modelUsed };
-          } catch {}
+          } catch (groqErr: any) {
+            console.warn("[AIProvider] Groq secondary fallback also failed:", groqErr?.message || groqErr);
+          }
         }
       }
     }
@@ -877,11 +944,14 @@ export class AIProvider {
         return { ...groqRes, model: groqRes.modelUsed };
       } catch (groqErr: any) {
         if (groqErr.name === "AbortError") throw groqErr;
+        console.warn("[AIProvider] Groq primary stream failed, attempting Gemini fallback:", groqErr?.message || groqErr);
         if (config.geminiApiKey) {
           try {
             const gemRes = await this.streamGeminiReply(context, onChunk, signal);
             return { ...gemRes, model: gemRes.modelUsed };
-          } catch {}
+          } catch (gemErr: any) {
+            console.warn("[AIProvider] Gemini secondary fallback also failed:", gemErr?.message || gemErr);
+          }
         }
       }
     }

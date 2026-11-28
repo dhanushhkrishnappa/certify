@@ -23,10 +23,10 @@ export function validateModelIdentifier(modelId: string, role: "tutor" | "evalua
   return modelId;
 }
 
-export function normalizeGeminiModel(modelId?: string, fallback = "gemini-2.5-flash"): string {
+export function normalizeGeminiModel(modelId?: string, fallback = "gemini-3-flash-preview"): string {
   if (!modelId || !modelId.trim()) return fallback;
   const trimmed = modelId.trim();
-  if (trimmed.startsWith("gemini-3.5") || trimmed.includes("flash-lite")) {
+  if (trimmed.includes("flash-lite")) {
     return fallback;
   }
   return trimmed;
@@ -43,22 +43,22 @@ export const config = {
   get nodeEnv() { return customNodeEnv || process.env.NODE_ENV || "development"; },
   set nodeEnv(v: string) { customNodeEnv = v; },
   get corsOrigin() { return process.env.CORS_ORIGIN || "https://certify.pages.dev"; },
-  get aiProvider() { return (process.env.AI_PROVIDER || "groq") as "anthropic" | "openai" | "gemini" | "groq"; },
+  get aiProvider() { return (process.env.AI_PROVIDER || "gemini") as "anthropic" | "openai" | "gemini" | "groq"; },
   set aiProvider(v: "anthropic" | "openai" | "gemini" | "groq") { process.env.AI_PROVIDER = v; },
   get anthropicApiKey() { return process.env.ANTHROPIC_API_KEY || ""; },
   set anthropicApiKey(v: string) { process.env.ANTHROPIC_API_KEY = v; },
   get groqApiKey() { return process.env.GROQ_API_KEY || ""; },
   set groqApiKey(v: string) { process.env.GROQ_API_KEY = v; },
-  get groqTutorModel() { return process.env.GROQ_TUTOR_MODEL || "llama-3.3-70b-versatile"; },
-  get groqEvaluatorModel() { return process.env.GROQ_EVALUATOR_MODEL || "llama-3.3-70b-versatile"; },
+  get groqTutorModel() { return process.env.GROQ_TUTOR_MODEL || "openai/gpt-oss-120b"; },
+  get groqEvaluatorModel() { return process.env.GROQ_EVALUATOR_MODEL || "openai/gpt-oss-120b"; },
   get groqModel() { return this.groqEvaluatorModel; },
   set groqModel(v: string) { process.env.GROQ_EVALUATOR_MODEL = v; },
   get openaiApiKey() { return process.env.OPENAI_API_KEY || ""; },
   set openaiApiKey(v: string) { process.env.OPENAI_API_KEY = v; },
   get geminiApiKey() { return process.env.GEMINI_API_KEY || ""; },
   set geminiApiKey(v: string) { process.env.GEMINI_API_KEY = v; },
-  get geminiTutorModel() { return normalizeGeminiModel(process.env.GEMINI_TUTOR_MODEL || "gemini-2.5-flash"); },
-  get geminiEvaluatorModel() { return normalizeGeminiModel(process.env.GEMINI_EVALUATOR_MODEL || "gemini-2.5-flash"); },
+  get geminiTutorModel() { return normalizeGeminiModel(process.env.GEMINI_TUTOR_MODEL || "gemini-3-flash-preview"); },
+  get geminiEvaluatorModel() { return normalizeGeminiModel(process.env.GEMINI_EVALUATOR_MODEL || "gemini-3-flash-preview"); },
   get geminiAutoFallback() { return process.env.GEMINI_AUTO_FALLBACK !== "false"; },
   set geminiAutoFallback(v: boolean) { process.env.GEMINI_AUTO_FALLBACK = String(v); },
   get anthropicTutorModel() { return validateModelIdentifier(process.env.ANTHROPIC_TUTOR_MODEL || "claude-sonnet-4-6", "tutor"); },
@@ -66,9 +66,9 @@ export const config = {
   get openaiTutorModel() { return process.env.OPENAI_TUTOR_MODEL || "gpt-4o"; },
   get openaiEvaluatorModel() { return process.env.OPENAI_EVALUATOR_MODEL || "gpt-4o-mini"; },
   get allowDevAiFallback() {
-    return (process.env.NODE_ENV || "development") === "production"
-      ? false
-      : process.env.ALLOW_DEV_AI_FALLBACK === "true" || process.env.ALLOW_DEV_AI_FALLBACK !== "false";
+    if (process.env.ALLOW_DEV_AI_FALLBACK === "true") return true;
+    if (process.env.ALLOW_DEV_AI_FALLBACK === "false") return false;
+    return (process.env.NODE_ENV || "development") !== "production";
   },
   get ed25519PrivateKeyPem() {
     if (customPrivateKeyPem !== null) return customPrivateKeyPem;

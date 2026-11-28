@@ -270,11 +270,19 @@ ${learnerText}
 """`;
 
     if (config.geminiApiKey && (config.aiProvider === "gemini" || !config.groqApiKey)) {
-      return await this.evaluateWithGemini(systemPrompt, userPrompt, criteria, stage1Results);
+      const gemRes = await this.evaluateWithGemini(systemPrompt, userPrompt, criteria, stage1Results);
+      if (gemRes) return gemRes;
+      if (config.groqApiKey) {
+        return await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
+      }
     }
 
     if (config.groqApiKey) {
-      return await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
+      const groqRes = await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
+      if (groqRes) return groqRes;
+      if (config.geminiApiKey) {
+        return await this.evaluateWithGemini(systemPrompt, userPrompt, criteria, stage1Results);
+      }
     }
 
     return null;
@@ -286,29 +294,61 @@ ${learnerText}
     criteria: RubricCriterionInput[],
     stage1Results: CriterionEvaluationItem[]
   ): Promise<HybridEvaluationResult | null> {
-    const model = normalizeGeminiModel(config.geminiEvaluatorModel, "gemini-2.5-flash");
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.geminiApiKey}`;
+    const rawKeys = config.geminiApiKey;
+    const keys = rawKeys
+      ? rawKeys.split(",").map((k) => k.trim()).filter(Boolean)
+      : [];
+    if (keys.length === 0) return null;
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.0,
-          maxOutputTokens: 900,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
+    const primaryModel = normalizeGeminiModel(
+      config.geminiEvaluatorModel,
+      "gemini-3-flash-preview"
+    );
+    const candidateModels = Array.from(
+      new Set([primaryModel, "gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash"])
+    );
 
-    if (!res.ok) return null;
-    const data = (await res.json()) as any;
-    const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawJson) return null;
+    for (const model of candidateModels) {
+      for (const key of keys) {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
 
-    return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+              generationConfig: {
+                temperature: 0.0,
+                maxOutputTokens: 900,
+                responseMimeType: "application/json",
+              },
+            }),
+          });
+
+          if (!res.ok) {
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              continue;
+            }
+            if (res.status === 404) {
+              break;
+            }
+            continue;
+          }
+
+          const data = (await res.json()) as any;
+          const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawJson) continue;
+
+          return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
+        } catch {
+          continue;
+        }
+      }
+    }
+
+    return null;
   }
 
   private static async evaluateWithGroq(
@@ -317,33 +357,61 @@ ${learnerText}
     criteria: RubricCriterionInput[],
     stage1Results: CriterionEvaluationItem[]
   ): Promise<HybridEvaluationResult | null> {
-    const rawGroqModel = (config as any).groqEvaluatorModel || config.groqModel || "llama-3.3-70b-versatile";
-    const model = rawGroqModel.includes("gpt-oss") ? "llama-3.3-70b-versatile" : rawGroqModel;
+    const rawGroqKey = (config as any).groqApiKey;
+    const keys = rawGroqKey
+      ? rawGroqKey.split(",").map((k: string) => k.trim()).filter(Boolean)
+      : [];
+    if (keys.length === 0) return null;
 
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${config.groqApiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.0,
-        max_tokens: 900,
-        response_format: { type: "json_object" },
-      }),
-    });
+    const rawGroqModel =
+      (config as any).groqEvaluatorModel || config.groqModel || "openai/gpt-oss-120b";
+    const candidateModels = Array.from(
+      new Set([rawGroqModel, "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"])
+    );
 
-    if (!res.ok) return null;
-    const data = (await res.json()) as any;
-    const rawJson = data?.choices?.[0]?.message?.content;
-    if (!rawJson) return null;
+    for (const model of candidateModels) {
+      for (const key of keys) {
+        try {
+          const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              temperature: 0.0,
+              max_tokens: 900,
+              response_format: { type: "json_object" },
+            }),
+          });
 
-    return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
+          if (!res.ok) {
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              continue;
+            }
+            if (res.status === 404 || res.status === 400) {
+              break;
+            }
+            continue;
+          }
+
+          const data = (await res.json()) as any;
+          const rawJson = data?.choices?.[0]?.message?.content;
+          if (!rawJson) continue;
+
+          return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
+        } catch {
+          continue;
+        }
+      }
+    }
+
+    return null;
   }
 
   private static parseAndMergeLlmJson(
@@ -367,7 +435,7 @@ ${learnerText}
           llmItems.find((item) => item.criterionId === crit.id) || llmItems[idx];
         if (!found) return s1;
 
-        const verdict: CriterionVerdict = [
+        let verdict: CriterionVerdict = [
           "DEMONSTRATED",
           "PARTIAL",
           "MISSING",
@@ -376,10 +444,22 @@ ${learnerText}
           ? found.verdict
           : s1.verdict;
 
-        const rawScore =
+        let rawScore =
           typeof found.score === "number"
             ? Math.max(0, Math.min(1, found.score))
             : s1.score;
+
+        // If Stage-1 deterministic found high conceptual alignment (DEMONSTRATED)
+        // and LLM returned PARTIAL without identifying any misconception, preserve DEMONSTRATED
+        if (
+          s1 &&
+          s1.verdict === "DEMONSTRATED" &&
+          verdict === "PARTIAL" &&
+          !found.misconceptionTag
+        ) {
+          verdict = "DEMONSTRATED";
+          rawScore = Math.max(rawScore, s1.score, 0.75);
+        }
 
         return {
           criterionId: crit.id,
