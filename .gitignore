@@ -27,3 +27,6 @@ brag-output/
 # Local Documentation Suite (private / local-only)
 docs/
 
+# Local extraction staging
+[uU]pdated/
+

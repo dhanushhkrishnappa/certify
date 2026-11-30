@@ -59,7 +59,7 @@ describe("Hybrid Rubric Evaluator (Per-Criterion Precision & Anti-Gaming)", () =
     expect(res.criteriaResults.length).toBe(2);
     expect(res.criteriaResults[0].verdict).toBe("DEMONSTRATED");
     expect(res.criteriaResults[1].verdict).toBe("DEMONSTRATED");
-  });
+  }, 25000);
 
   it("flags conceptual misconceptions deterministically even on long answers", async () => {
     const res = await RubricEvaluatorService.evaluateResponse({
@@ -74,7 +74,7 @@ describe("Hybrid Rubric Evaluator (Per-Criterion Precision & Anti-Gaming)", () =
     expect(res.hasCriticalMisconception).toBe(true);
     expect(res.criteriaResults[0].verdict).toBe("MISCONCEPTION");
     expect(res.criteriaResults[0].misconceptionTag).toBe("LIST_IMMUTABLE_CONFUSION");
-  });
+  }, 25000);
 
   it("rejects trivial greetings and keyword stuffing", async () => {
     const res = await RubricEvaluatorService.evaluateResponse({

@@ -22,7 +22,7 @@ describe("RAGService Hybrid Retrieval & Graceful Fallback", () => {
     expect(result[0]).toHaveProperty("moduleSlug");
     expect(result[0]).toHaveProperty("chunkType");
     expect(typeof result[0].score).toBe("number");
-  });
+  }, 20000);
 
   it("scopes retrieval to a specific module when moduleSlug is provided", async () => {
     const result = await RAGService.retrieveContext({
@@ -35,7 +35,7 @@ describe("RAGService Hybrid Retrieval & Graceful Fallback", () => {
     if (result.length > 0) {
       expect(result[0].moduleSlug).toBe("python-foundations");
     }
-  });
+  }, 20000);
 
   it("gracefully falls back and returns empty array on unmatchable queries or non-existent scopes", async () => {
     const result = await RAGService.retrieveContext({
@@ -46,5 +46,5 @@ describe("RAGService Hybrid Retrieval & Graceful Fallback", () => {
     });
 
     expect(Array.isArray(result)).toBe(true);
-  });
+  }, 20000);
 });

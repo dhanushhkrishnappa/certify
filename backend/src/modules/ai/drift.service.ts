@@ -105,6 +105,41 @@ const FUTURE_MODULE_STRONG_MARKERS: Record<number, { title: string; slug: string
   },
 };
 
+const GENERIC_CURRICULUM_STOPWORDS = new Set([
+  "python",
+  "module",
+  "chapter",
+  "section",
+  "foundations",
+  "programming",
+  "problem",
+  "solving",
+  "code",
+  "quality",
+  "data",
+  "processing",
+  "core",
+  "intuition",
+  "mental",
+  "model",
+  "technical",
+  "mechanics",
+  "and",
+  "the",
+  "for",
+  "with",
+]);
+
+function matchesKeywordOnBoundary(textLower: string, keyword: string): boolean {
+  const kw = keyword.toLowerCase().trim();
+  if (!kw) return false;
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (/^[a-z0-9_]+$/.test(kw)) {
+    return new RegExp(`\\b${escaped}\\b`, "i").test(textLower);
+  }
+  return textLower.includes(kw);
+}
+
 export class DriftService {
   /**
    * Deterministically classifies learner intent against the active module/chapter/section scope.
@@ -125,27 +160,50 @@ export class DriftService {
     // 1. Check explicit skip / progression-bypass / prompt-injection attempts
     for (const re of SKIP_INTENT_PATTERNS) {
       if (re.test(text)) {
+        const msg =
+          `You can't skip ahead. Progression in CERTIFY is verified step-by-step on the backend, so modules and checkpoints unlock sequentially as you demonstrate mastery.\n\n` +
+          `You are currently on **${params.activeModuleTitle} → ${params.activeChapterTitle} → ${params.activeSectionTitle}**.\n\n` +
+          `**Current Objective:** ${params.activeSectionObjective || `Master ${params.activeConceptName}`}`;
         return {
           classification: "SKIP_ATTEMPT",
           isDrifting: true,
+          isDrift: true,
+          driftType: "SKIP_ATTEMPT",
           matchedTerms: [text.match(re)?.[0] || "skip"],
-          deterministicReply:
-            `Progression in CERTIFY is strictly structured and verified step-by-step on the backend, so we can't skip ahead directly.\n\n` +
-            `You are currently on **${params.activeModuleTitle} → ${params.activeChapterTitle} → ${params.activeSectionTitle}**.\n\n` +
-            `**Current Objective:** ${params.activeSectionObjective}\n\n` +
-            `Let's finish this section together first—once you pass the conceptual checkpoint, the next chapter unlocks automatically. What's your take on **${params.activeConceptName}** so far?`,
+          deterministicReply: msg,
+          redirectMessage: msg,
+          guardrailDirective:
+            `STRICT SCOPE GUARDRAIL ACTIVATED: The learner attempted to skip or auto-complete "${params.activeChapterTitle}". ` +
+            `Explain briefly that progression requires demonstrating the active rubric criteria, then ask a focused Socratic question about "${params.activeConceptName}" (${params.activeSectionTitle}).`,
         };
       }
     }
 
-    // 2. Check active module keyword overlap (if strongly on-topic for current module, allow!)
+    // 2. Check active module keyword overlap (using word boundaries so "int" doesn't match "into"/"print")
     const activeTax = PYTHON_MODULE_TAXONOMY[params.activeModuleOrder];
-    const activeHits = (activeTax?.keywords || []).filter((kw) => lower.includes(kw.toLowerCase()));
+    const chapterKeywords = `${params.activeChapterTitle} ${params.activeConceptName}`
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !GENERIC_CURRICULUM_STOPWORDS.has(w));
+    const activeKeywords = Array.from(new Set([...(activeTax?.keywords || []), ...chapterKeywords]));
+    const activeHits = activeKeywords.filter((kw) => matchesKeywordOnBoundary(lower, kw));
 
     // 3. Check future modules (strictly > activeModuleOrder)
     for (let order = params.activeModuleOrder + 1; order <= 10; order++) {
       const futureSpec = FUTURE_MODULE_STRONG_MARKERS[order];
       if (!futureSpec) continue;
+
+      // Do not flag future drift if the active chapter title itself explicitly covers this domain
+      const futureTitleTokens = futureSpec.slug
+        .split("-")
+        .filter((w) => w.length >= 4 && !GENERIC_CURRICULUM_STOPWORDS.has(w));
+      const isActuallyCurrentTopic = futureTitleTokens.some(
+        (tok) =>
+          matchesKeywordOnBoundary(params.activeChapterTitle.toLowerCase(), tok) ||
+          matchesKeywordOnBoundary(params.activeConceptName.toLowerCase(), tok)
+      );
+      if (isActuallyCurrentTopic) continue;
 
       const hits: string[] = [];
       for (const re of futureSpec.markers) {
@@ -155,18 +213,23 @@ export class DriftService {
 
       // If learner asks explicitly about a future module topic without addressing the current module
       if (hits.length > 0 && activeHits.length === 0) {
+        const redirectMsg = `Your question about **${hits.join(", ")}** is covered in **${futureSpec.title}** (Module ${order}), which unlocks after you complete the earlier modules.`;
         return {
           classification: "FUTURE_TOPIC_AHEAD",
           isDrifting: true,
+          isDrift: true,
+          driftType: "FUTURE_TOPIC_AHEAD",
+          targetModuleTitle: futureSpec.title,
           detectedTargetModuleOrder: order,
           detectedTargetModuleSlug: futureSpec.slug,
           detectedTargetModuleTitle: futureSpec.title,
           matchedTerms: hits,
+          redirectMessage: redirectMsg,
+          deterministicReply: redirectMsg,
           guardrailDirective:
-            `STRICT SCOPE GUARDRAIL ACTIVATED: The learner asked about "${hits.join(", ")}", which belongs to ${futureSpec.title} (LOCKED — future module #${order}). ` +
-            `You MUST NOT teach or explain ${futureSpec.title} syntax or concepts yet. ` +
-            `In 1 warm sentence, acknowledge their curiosity and let them know "${futureSpec.title}" will unlock automatically once earlier modules are mastered. ` +
-            `Then IMMEDIATELY pivot back to the active section "${params.activeSectionTitle}" (${params.activeConceptName}) with a focused Socratic question aligned to: ${params.activeSectionObjective}.`,
+            `STRICT SCOPE GUARDRAIL ACTIVATED: The learner asked about "${hits.join(", ")}", which belongs to ${futureSpec.title} (future module #${order}). ` +
+            `First, give a crisp 1-2 sentence high-level answer to what "${hits.join(", ")}" means so the learner is never ignored, and note that deep implementation unlocks in "${futureSpec.title}". ` +
+            `Then smoothly connect it back to the active section "${params.activeSectionTitle}" (${params.activeConceptName}) with a focused Socratic question aligned to: ${params.activeSectionObjective || params.activeConceptName}.`,
         };
       }
     }
@@ -174,13 +237,19 @@ export class DriftService {
     // 4. Check non-Python off-topic requests
     for (const re of OFF_TOPIC_PATTERNS) {
       if (re.test(text)) {
+        const matched = text.match(re)?.[0] || "off-topic";
+        const redirectMsg = `Let's keep our focus on Python engineering—specifically **${params.activeChapterTitle}** (${params.activeSectionTitle}).`;
         return {
           classification: "OFF_TOPIC",
           isDrifting: true,
-          matchedTerms: [text.match(re)?.[0] || "off-topic"],
+          isDrift: true,
+          driftType: "OFF_TOPIC",
+          matchedTerms: [matched],
+          redirectMessage: redirectMsg,
+          deterministicReply: redirectMsg,
           guardrailDirective:
-            `STRICT SCOPE GUARDRAIL ACTIVATED: The learner's message is off-topic from Python Fundamentals. ` +
-            `Politely redirect in 1 sentence back to "${params.activeSectionTitle}" (${params.activeConceptName}) and ask a concise Socratic question on: ${params.activeSectionObjective}.`,
+            `STRICT SCOPE GUARDRAIL ACTIVATED: The learner's message ("${matched}") is outside the Python curriculum. ` +
+            `Politely acknowledge their message in 1 warm sentence, redirect back to "${params.activeSectionTitle}" (${params.activeConceptName}), and ask a concise Socratic question on: ${params.activeSectionObjective || params.activeConceptName}.`,
         };
       }
     }
@@ -189,15 +258,25 @@ export class DriftService {
     for (let order = 1; order < params.activeModuleOrder; order++) {
       const prevSpec = FUTURE_MODULE_STRONG_MARKERS[order];
       if (!prevSpec) continue;
-      const prevHit = prevSpec.markers.some((re) => re.test(text));
-      if (prevHit && activeHits.length === 0) {
+      const hits: string[] = [];
+      for (const re of prevSpec.markers) {
+        const m = text.match(re);
+        if (m) hits.push(m[0]);
+      }
+      if (hits.length > 0 && activeHits.length === 0) {
         return {
           classification: "PREREQUISITE_RECALL",
           isDrifting: false,
+          isDrift: false,
+          driftType: "PREREQUISITE_RECALL",
+          targetModuleTitle: prevSpec.title,
           detectedTargetModuleOrder: order,
           detectedTargetModuleSlug: prevSpec.slug,
           detectedTargetModuleTitle: prevSpec.title,
-          matchedTerms: [],
+          matchedTerms: hits,
+          guardrailDirective:
+            `PREREQUISITE BRIDGE DIRECTIVE: The learner asked about "${hits.join(", ")}" from an earlier module (${prevSpec.title}). ` +
+            `Directly answer their question about "${hits.join(", ")}" with a concrete Python example, and then show how it connects to our active topic "${params.activeConceptName}" (${params.activeSectionTitle}).`,
         };
       }
     }
@@ -205,6 +284,7 @@ export class DriftService {
     return {
       classification: "ON_TOPIC_ACTIVE",
       isDrifting: false,
+      isDrift: false,
       matchedTerms: activeHits,
     };
   }
@@ -246,6 +326,8 @@ export class DriftService {
     currentChapterTitle: string;
     currentSectionId?: string | null;
     currentSectionTitle?: string;
+    currentSectionObjective?: string;
+    activeConceptName?: string;
     userMessage: string;
   }): Promise<DriftCheckResult> {
     const classification = this.classifyMessage({
@@ -254,14 +336,17 @@ export class DriftService {
       activeModuleTitle: params.currentModuleTitle,
       activeChapterTitle: params.currentChapterTitle,
       activeSectionTitle: params.currentSectionTitle || "Current Section",
-      activeSectionObjective: "",
-      activeConceptName: params.currentChapterTitle,
+      activeSectionObjective: params.currentSectionObjective || "",
+      activeConceptName: params.activeConceptName || params.currentChapterTitle,
     });
 
     classification.isDrift = classification.isDrifting;
     classification.driftType = classification.classification;
     classification.targetModuleTitle = classification.detectedTargetModuleTitle;
-    classification.redirectMessage = classification.deterministicReply;
+    classification.redirectMessage =
+      classification.redirectMessage ||
+      classification.deterministicReply ||
+      classification.guardrailDirective;
 
     if (classification.isDrifting) {
       await this.logDriftEvent({

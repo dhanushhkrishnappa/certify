@@ -6,8 +6,11 @@ import { honoRateLimiter } from "../../shared/middleware/honoRateLimit.js";
 import { RAGService } from "../ai/rag.service.js";
 import {
   AiProviderService,
+  buildConversationalContextLedger,
   extractPreviousTutorQuestions,
+  extractPreviousUserQueries,
   generateIntelligentSocraticFallback,
+  sanitizeHistoryForMultiturn,
   type ProgressionTransitionNotice,
   type TutorStreamContext,
 } from "../ai/ai.provider.js";
@@ -486,7 +489,10 @@ sessionsHonoRouter.post(
                     orderBy: { sequenceOrder: "asc" },
                     include: {
                       sections: { orderBy: { sequenceOrder: "asc" } },
-                      concepts: { orderBy: { sequenceOrder: "asc" } },
+                      concepts: {
+                        orderBy: { sequenceOrder: "asc" },
+                        include: { rubrics: { include: { criteria: true } } },
+                      },
                     },
                   },
                 },
@@ -619,6 +625,10 @@ sessionsHonoRouter.post(
 
       const cleanChapTitle = cleanTitle(targetChapter.title);
       const conceptList = targetChapter.concepts.map((c) => c.name).join(", ");
+      const firstCriteria = targetChapter.concepts.flatMap((c: any) =>
+        (c.rubrics || []).flatMap((r: any) => r.criteria || [])
+      );
+      const firstCriterion = firstCriteria[0] || null;
       const secTitle = targetSection
         ? targetSection.title
         : "1. Core Intuition & Mental Model";
@@ -628,9 +638,22 @@ sessionsHonoRouter.post(
 
       const welcomeText = `Welcome to **${cleanChapTitle}**!\n\nWe are starting in **${secTitle}**.\n- **Section Objective:** ${secObjective}\n- **Core Concept:** ${
         conceptList || cleanChapTitle
-      }\n\n**Your Turn:** Have you worked with **${
-        conceptList || cleanChapTitle
-      }** in Python before, or would you like to build intuition from first principles with a quick code trace?`;
+      }${
+        firstCriterion
+          ? `\n- **Initial Focus Criterion:** *${firstCriterion.criterionStatement}*`
+          : ""
+      }\n\n**Your Turn:** ${
+        firstCriterion
+          ? `To kick off **${
+              conceptList || cleanChapTitle
+            }**, how would you describe ${firstCriterion.criterionStatement.replace(
+              /^(Explains|Distinguishes|Predicts|Applies|Identifies)\s+/i,
+              ""
+            )}, or would you like to walk through a concrete Python example together first?`
+          : `Have you worked with **${
+              conceptList || cleanChapTitle
+            }** in Python before, or would you like to build intuition from first principles with a quick code trace?`
+      }`;
 
       const initialMsg = await prisma.chatMessage.create({
         data: {
@@ -829,12 +852,13 @@ sessionsHonoRouter.post(
       });
 
       const cleanNextTitle = cleanTitle(nextChapter.title);
+      const prevCleanTitle = cleanTitle(currentSession.chapter.title);
       const conceptList = nextChapter.concepts.map((c) => c.name).join(", ");
-      const welcomeText = `Welcome to **${cleanNextTitle}**!\n\nWe are beginning in **${
+      const welcomeText = `Welcome to **${cleanNextTitle}** (building directly on your mastery of **${prevCleanTitle}**)!\n\nWe are beginning in **${
         firstSection?.title || "1. Core Intuition & Mental Model"
       }**.\n- **Section Objective:** ${
         firstSection?.objective || `Master ${conceptList}`
-      }\n\n**Your Turn:** How does **${conceptList}** connect to what you just proved in the previous chapter?`;
+      }\n\n**Your Turn:** How do you think **${conceptList}** builds upon what you just verified in **${prevCleanTitle}**?`;
 
       const initialMsg = await prisma.chatMessage.create({
         data: {
@@ -885,11 +909,12 @@ sessionsHonoRouter.post(
 
 // ─── POST /api/v1/sessions/:sessionId/messages ───────────────────────────────
 // Stateful Pedagogical Director Pipeline:
-// 1. Drift & Boundary Gate
-// 2. Pre-Generation Hybrid Rubric Evaluation (evaluates learner's reply in context of tutor's last question!)
-// 3. Pre-Generation Section Progression Advance (S1 -> S2 -> S3 -> S4 Checkpoint Unlock)
-// 4. Hard-Fenced Section-Aware RAG Retrieval (for the newly active section!)
-// 5. Anti-Repetition Structured Socratic Tutor Streaming (acknowledges mastery & announces transitions inline!)
+// 1. Multi-Turn History Sanitization & Conversational Query Context Extraction
+// 2. Drift & Boundary Gate (with full redirectMessage & guardrailDirective preservation)
+// 3. Pre-Generation Hybrid Rubric Evaluation (evaluates learner's reply in context of tutor's last question + prior user turns!)
+// 4. Pre-Generation Section Progression Advance (S1 -> S2 -> S3 -> S4 Checkpoint Unlock)
+// 5. Context-Enriched Section-Aware RAG Retrieval (resolves follow-up references across turns!)
+// 6. Resilient Multi-Provider / Multi-Model Socratic Tutor Streaming + Guaranteed DB Persistence
 sessionsHonoRouter.post(
   "/sessions/:sessionId/messages",
   honoAuthMiddleware,
@@ -930,7 +955,7 @@ sessionsHonoRouter.post(
           },
           messages: {
             orderBy: { createdAt: "desc" },
-            take: 20,
+            take: 24,
           },
         },
       });
@@ -949,6 +974,13 @@ sessionsHonoRouter.post(
       await ProgressionService.ensureInitialized(learningSession.enrollmentId);
       const historyChronological = [...learningSession.messages].reverse();
 
+      // Sanitize prior history (collapsing any orphaned consecutive user messages from prior aborted connections)
+      const mappedRawHistory = historyChronological.map((m) => ({
+        role: m.sender === "LEARNER" ? ("user" as const) : ("assistant" as const),
+        content: m.content,
+      }));
+      const cleanPriorHistory = sanitizeHistoryForMultiturn(mappedRawHistory);
+
       // Extract the tutor's most recent question so concise learner answers are evaluated in context!
       const lastAssistantMsg = [...historyChronological]
         .reverse()
@@ -961,12 +993,8 @@ sessionsHonoRouter.post(
           ? lastTutorQuestions[lastTutorQuestions.length - 1].trim()
           : null;
 
-      const previousTutorQuestions = extractPreviousTutorQuestions(
-        historyChronological.map((m) => ({
-          role: m.sender === "LEARNER" ? ("user" as const) : ("assistant" as const),
-          content: m.content,
-        }))
-      );
+      const previousTutorQuestions = extractPreviousTutorQuestions(cleanPriorHistory);
+      const previousUserQueries = extractPreviousUserQueries(cleanPriorHistory, trimmedContent);
 
       // 1. Save Learner Message
       await prisma.chatMessage.create({
@@ -1001,12 +1029,13 @@ sessionsHonoRouter.post(
         currentChapterTitle: cleanTitle(learningSession.chapter.title),
         currentSectionId: activeSection?.id || null,
         currentSectionTitle: activeSection?.title || "Current Section",
+        currentSectionObjective: activeSection?.objective || "",
+        activeConceptName: targetConcept?.name || cleanTitle(learningSession.chapter.title),
         userMessage: trimmedContent,
       });
 
       // 4. PRE-GENERATION Rubric Evaluation & Section Progression Advance
-      // Evaluating BEFORE generating the tutor reply allows the tutor to immediately validate
-      // newly demonstrated criteria and smoothly announce S1->S2->S3->S4 transitions on the same turn!
+      // Include recent learner query context so multi-turn explanations build cumulative mastery accurately.
       const allCriteria =
         targetConcept?.rubrics.flatMap((r) => r.criteria) || [];
 
@@ -1022,11 +1051,18 @@ sessionsHonoRouter.post(
       let detectedMisconception: string | null = null;
 
       if (targetConcept && !driftResult.isDrift) {
+        const contextualPrompt = [
+          activeSection?.objective || `Demonstrate mastery of ${targetConcept.name}`,
+          previousUserQueries.length > 0
+            ? `Prior learner queries in this thread: ${previousUserQueries.slice(-2).join(" -> ")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" | ");
+
         evaluation = await RubricEvaluatorService.evaluateResponse({
           conceptName: targetConcept.name,
-          questionPrompt:
-            activeSection?.objective ||
-            `Demonstrate mastery of ${targetConcept.name}`,
+          questionPrompt: contextualPrompt,
           lastTutorQuestion,
           learnerText: trimmedContent,
           criteria: allCriteria,
@@ -1153,14 +1189,25 @@ sessionsHonoRouter.post(
         }
       }
 
-      // 6. Retrieve Hard-Fenced Section-Aware RAG Chunks for the (possibly newly advanced) activeSection
+      // 6. Build Context-Enriched RAG Query (combining current user message + prior user queries + active concept)
+      const preliminaryLedger = buildConversationalContextLedger({
+        courseTitle: learningSession.enrollment.courseVersion.course.title,
+        chapterTitle: cleanTitle(learningSession.chapter.title),
+        conceptName: targetConcept?.name ?? learningSession.chapter.title,
+        userMessage: trimmedContent,
+        history: cleanPriorHistory,
+        previousUserQueries,
+        previousTutorQuestions,
+        lastTutorQuestion,
+      });
+
       const ragChunks = await RAGService.retrieveScopedContext({
         chapterId: learningSession.chapterId,
         sectionId: activeSection?.id || null,
         conceptId: targetConcept?.id || null,
         activeConceptName: targetConcept?.name || learningSession.chapter.title,
         maxModuleOrder: currentModuleOrder,
-        userQuery: trimmedContent,
+        userQuery: preliminaryLedger.contextEnrichedRagQuery,
         limit: 4,
       });
 
@@ -1179,7 +1226,10 @@ sessionsHonoRouter.post(
             data: JSON.stringify({
               driftType: driftResult.driftType,
               targetModuleTitle: driftResult.targetModuleTitle,
-              message: driftResult.redirectMessage,
+              message:
+                driftResult.redirectMessage ||
+                driftResult.guardrailDirective ||
+                "Staying focused on the current curriculum section.",
             }),
           });
         }
@@ -1202,9 +1252,10 @@ sessionsHonoRouter.post(
           ragContextChunks: ragChunks,
           currentMastery: currentPMastery,
           tier: learningSession.enrollment.currentTier,
-          turnNumber: historyChronological.length + 1,
+          turnNumber: cleanPriorHistory.length + 1,
           lastTutorQuestion,
           previousTutorQuestions,
+          previousUserQueries,
           targetCriterion,
           justDemonstratedCriteria:
             persistedRubric?.newlyDemonstratedStatements || [],
@@ -1212,18 +1263,19 @@ sessionsHonoRouter.post(
           demonstratedCriteria,
           detectedMisconception,
           progressionTransition,
+          guardrailDirective: driftResult.guardrailDirective,
           driftWarning: driftResult.isDrift
             ? {
                 driftType: driftResult.driftType || "OFF_TOPIC",
                 targetModuleTitle: driftResult.targetModuleTitle,
-                message: driftResult.redirectMessage || "",
+                message:
+                  driftResult.redirectMessage ||
+                  driftResult.guardrailDirective ||
+                  "",
               }
             : null,
           userMessage: trimmedContent,
-          history: historyChronological.map((m) => ({
-            role: m.sender === "LEARNER" ? "user" : "assistant",
-            content: m.content,
-          })),
+          history: cleanPriorHistory,
         };
 
         let aiResult: any;
@@ -1240,7 +1292,7 @@ sessionsHonoRouter.post(
           );
         } catch (streamErr: any) {
           console.error(
-            "[sessions.hono] streamTutorReply caught error inside streamSSE, executing bulletproof in-stream fallback:",
+            "[sessions.hono] streamTutorReply caught error inside streamSSE, executing context-aware synthesis fallback:",
             streamErr?.message || streamErr
           );
           const fallbackText = generateIntelligentSocraticFallback(streamContext);
@@ -1255,19 +1307,23 @@ sessionsHonoRouter.post(
           }
           aiResult = {
             fullText: fullAiResponse,
-            modelUsed: "socratic-curriculum-engine-v3",
-            model: "socratic-curriculum-engine-v3",
-            promptVersion: "2026.2",
+            modelUsed: "socratic-curriculum-engine-v4",
+            model: "socratic-curriculum-engine-v4",
+            promptVersion: "2026-11-v2",
             provider: "curriculum-fallback",
           };
         }
 
-        // Save complete Tutor response to database
+        // Guaranteed persistence of AI_TUTOR message so DB never accumulates orphaned consecutive LEARNER rows
+        const finalContentToSave =
+          (aiResult?.fullText || fullAiResponse || "").trim() ||
+          generateIntelligentSocraticFallback(streamContext);
+
         const aiMessage = await prisma.chatMessage.create({
           data: {
             sessionId: learningSession.id,
             sender: "AI_TUTOR",
-            content: aiResult?.fullText || fullAiResponse,
+            content: finalContentToSave,
           },
         });
 
@@ -1392,6 +1448,26 @@ sessionsHonoRouter.post(
       const allCriteria =
         firstConcept?.rubrics?.flatMap((r) => r.criteria) || [];
 
+      const rawHistory = Array.isArray(history)
+        ? history.slice(-12).map((m: any) => ({
+            role: (m.role === "assistant" ? "assistant" : "user") as
+              | "user"
+              | "assistant",
+            content: String(m.content || ""),
+          }))
+        : [];
+      const sanitizedHistory = sanitizeHistoryForMultiturn(rawHistory);
+      const previousUserQueries = extractPreviousUserQueries(sanitizedHistory, message.trim());
+      const previousTutorQuestions = extractPreviousTutorQuestions(sanitizedHistory);
+
+      const enrichedRagQuery = [
+        message.trim(),
+        ...previousUserQueries.slice(-2),
+        firstConcept?.name || firstChapter?.title || "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
       const ragChunks = firstChapter
         ? await RAGService.retrieveScopedContext({
             chapterId: firstChapter.id,
@@ -1399,18 +1475,9 @@ sessionsHonoRouter.post(
             conceptId: firstConcept?.id || null,
             activeConceptName: firstConcept?.name || firstChapter.title,
             maxModuleOrder: 1,
-            userQuery: message.trim(),
+            userQuery: enrichedRagQuery,
             limit: 4,
           })
-        : [];
-
-      const sanitizedHistory = Array.isArray(history)
-        ? history.slice(-10).map((m: any) => ({
-            role: (m.role === "assistant" ? "assistant" : "user") as
-              | "user"
-              | "assistant",
-            content: String(m.content || ""),
-          }))
         : [];
 
       return streamSSE(c, async (stream) => {
@@ -1440,8 +1507,8 @@ sessionsHonoRouter.post(
           currentMastery: 0.25,
           tier: "EASY",
           turnNumber: sanitizedHistory.length + 1,
-          previousTutorQuestions:
-            extractPreviousTutorQuestions(sanitizedHistory),
+          previousTutorQuestions,
+          previousUserQueries,
           targetCriterion: allCriteria[0]
             ? {
                 code: allCriteria[0].criterionCode || null,
@@ -1484,7 +1551,7 @@ sessionsHonoRouter.post(
             aiResult = {
               fullText: fallbackText,
               provider: "curriculum-fallback",
-              model: "socratic-curriculum-engine-v3",
+              model: "socratic-curriculum-engine-v4",
             };
           }
         }
@@ -1493,7 +1560,7 @@ sessionsHonoRouter.post(
           event: "done",
           data: JSON.stringify({
             provider: aiResult?.provider || "curriculum-fallback",
-            model: aiResult?.model || "socratic-curriculum-engine-v3",
+            model: aiResult?.model || "socratic-curriculum-engine-v4",
           }),
         });
       });

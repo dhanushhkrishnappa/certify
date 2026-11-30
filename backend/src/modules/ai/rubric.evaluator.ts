@@ -1,7 +1,13 @@
 import { config } from "../../config/index.js";
 import { prisma } from "../../shared/prisma.js";
 import { BKTService, MasteryState } from "../mastery/bkt.js";
-import { normalizeGeminiModel } from "./ai.provider.js";
+import {
+  modelCooldownBreaker,
+  normalizeGeminiModel,
+  normalizeGroqModel,
+  parseApiKeyPool,
+  stripReasoningTags,
+} from "./ai.provider.js";
 
 export type CriterionVerdict = "DEMONSTRATED" | "PARTIAL" | "MISSING" | "MISCONCEPTION";
 
@@ -42,9 +48,9 @@ export interface RubricCriterionInput {
  * 2-Stage Hybrid Rubric & Misconception Evaluator
  *
  * Stage 1: Deterministic AST / Regex / Misconception Trap & Keyword Signal Pre-Check
- *          (Context-aware: correlates concise learner answers with the tutor's last question!)
- * Stage 2: Structured JSON Schema LLM Rubric Grader (Gemini 2.5 Flash / Groq Llama 3.3 70B)
- *          with deterministic Stage-1 fallback when external APIs are offline.
+ *          (Context-aware: correlates concise learner answers with the tutor's last question & prior query context!)
+ * Stage 2: Structured JSON Schema LLM Rubric Grader with Multi-Provider / Multi-Model Failover
+ *          (Gemini Pool -> Groq Pool -> OpenAI Pool -> Stage-1 fallback when offline).
  */
 export class RubricEvaluatorService {
   /**
@@ -75,7 +81,7 @@ export class RubricEvaluatorService {
         text
       );
     const hasTechnicalSignal =
-      /`[^`]+`|\b(def|return|print|list|dict|tuple|set|int|float|str|bool|if|elif|else|for|while|try|except|class|self|import|id|type|len|range|true|false|none|error|mutable|immutable|reference|heap|indent|loop|function|variable|object|memory|slice|index|key|value)\b|[=\[\]{}()<>+\-*/:]/i.test(
+      /`[^`]+`|\b(def|return|print|list|dict|tuple|set|int|float|str|bool|if|elif|else|for|while|try|except|class|self|super|init|import|id|type|len|range|true|false|none|error|mutable|immutable|reference|heap|indent|loop|function|variable|object|memory|slice|index|key|value|inherit|subclass|composition|dunder|venv|yield|generator)\b|[=\[\]{}()<>+\-*/:]/i.test(
         text
       ) || /\b\d+\b/.test(text);
 
@@ -147,7 +153,7 @@ export class RubricEvaluatorService {
         uniqueExpected.length > 0 ? combinedHits.length / uniqueExpected.length : 0;
 
       const hasReasoningConnective =
-        /\b(because|since|therefore|means|points?\s+to|references?|mutat|immutab|raises?|returns?|evaluates?|prints?|outputs?|creates?|binds?|heap|memory|same\s+object|new\s+object)\b/i.test(
+        /\b(because|since|therefore|means|points?\s+to|references?|mutat|immutab|raises?|returns?|evaluates?|prints?|outputs?|creates?|binds?|heap|memory|same\s+object|new\s+object|inherits?|delegates?|isolates?)\b/i.test(
           text
         );
 
@@ -196,7 +202,7 @@ export class RubricEvaluatorService {
       return this.compileFinalResult(stage1Results, criteria, "stage1-deterministic");
     }
 
-    // Stage 2: Structured LLM Rubric Evaluation (Gemini or Groq)
+    // Stage 2: Structured LLM Rubric Evaluation (Gemini / Groq / OpenAI failover)
     try {
       const llmEval = await this.runStage2LlmEvaluation({
         conceptName,
@@ -239,7 +245,7 @@ export class RubricEvaluatorService {
     const systemPrompt = `You are the CERTIFY Psychometric Rubric Evaluator for Python Engineering.
 Evaluate the learner's response strictly against each listed rubric criterion.
 IMPORTANT:
-- If the learner is answering the "Most Recent Tutor Probe", evaluate their answer in the context of that probe.
+- If the learner is answering the "Most Recent Tutor Probe", evaluate their answer in the context of that probe and prior queries.
 - Credit concise, technically accurate answers (e.g., predicting exact variable output, naming the right exception, or explaining object reference behavior) as DEMONSTRATED (score >= 0.75) for the criterion being probed.
 - If the learner states a factual Python falsehood (e.g., "lists are immutable", "tuples can be modified in place", "b = a copies a list", "default arguments reset every call"), mark verdict="MISCONCEPTION" and score <= 0.15.
 - Return ONLY valid JSON matching this schema:
@@ -269,19 +275,31 @@ Learner Response:
 ${learnerText}
 """`;
 
-    if (config.geminiApiKey && (config.aiProvider === "gemini" || !config.groqApiKey)) {
-      const gemRes = await this.evaluateWithGemini(systemPrompt, userPrompt, criteria, stage1Results);
-      if (gemRes) return gemRes;
-      if (config.groqApiKey) {
-        return await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
-      }
+    type EvalProvider = "gemini" | "groq" | "openai";
+    const order: EvalProvider[] = [];
+    if (config.aiProvider === "groq" && parseApiKeyPool(config.groqApiKey).length > 0) {
+      order.push("groq");
+    }
+    if (parseApiKeyPool(config.geminiApiKey).length > 0) {
+      order.push("gemini");
+    }
+    if (!order.includes("groq") && parseApiKeyPool(config.groqApiKey).length > 0) {
+      order.push("groq");
+    }
+    if (parseApiKeyPool(config.openaiApiKey).length > 0) {
+      order.push("openai");
     }
 
-    if (config.groqApiKey) {
-      const groqRes = await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
-      if (groqRes) return groqRes;
-      if (config.geminiApiKey) {
-        return await this.evaluateWithGemini(systemPrompt, userPrompt, criteria, stage1Results);
+    for (const provider of order) {
+      if (provider === "gemini") {
+        const gemRes = await this.evaluateWithGemini(systemPrompt, userPrompt, criteria, stage1Results);
+        if (gemRes) return gemRes;
+      } else if (provider === "groq") {
+        const groqRes = await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
+        if (groqRes) return groqRes;
+      } else if (provider === "openai") {
+        const oaiRes = await this.evaluateWithOpenAI(systemPrompt, userPrompt, criteria, stage1Results);
+        if (oaiRes) return oaiRes;
       }
     }
 
@@ -294,10 +312,7 @@ ${learnerText}
     criteria: RubricCriterionInput[],
     stage1Results: CriterionEvaluationItem[]
   ): Promise<HybridEvaluationResult | null> {
-    const rawKeys = config.geminiApiKey;
-    const keys = rawKeys
-      ? rawKeys.split(",").map((k) => k.trim()).filter(Boolean)
-      : [];
+    const keys = parseApiKeyPool(config.geminiApiKey);
     if (keys.length === 0) return null;
 
     const primaryModel = normalizeGeminiModel(
@@ -305,11 +320,21 @@ ${learnerText}
       "gemini-3-flash-preview"
     );
     const candidateModels = Array.from(
-      new Set([primaryModel, "gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash"])
+      new Set([
+        primaryModel,
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash",
+      ])
     );
 
     for (const model of candidateModels) {
       for (const key of keys) {
+        if (modelCooldownBreaker.isCooledDown("gemini", model, key)) {
+          continue;
+        }
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
 
         try {
@@ -328,10 +353,13 @@ ${learnerText}
           });
 
           if (!res.ok) {
+            const retryAfter = res.headers?.get?.("retry-after") || null;
             if (res.status === 429 || res.status === 403 || res.status === 503) {
+              modelCooldownBreaker.markFailure("gemini", model, key, res.status, retryAfter);
               continue;
             }
-            if (res.status === 404) {
+            if (res.status === 404 || res.status === 400) {
+              modelCooldownBreaker.markFailure("gemini", model, key, res.status);
               break;
             }
             continue;
@@ -357,20 +385,30 @@ ${learnerText}
     criteria: RubricCriterionInput[],
     stage1Results: CriterionEvaluationItem[]
   ): Promise<HybridEvaluationResult | null> {
-    const rawGroqKey = (config as any).groqApiKey;
-    const keys = rawGroqKey
-      ? rawGroqKey.split(",").map((k: string) => k.trim()).filter(Boolean)
-      : [];
+    const keys = parseApiKeyPool((config as any).groqApiKey);
     if (keys.length === 0) return null;
 
-    const rawGroqModel =
-      (config as any).groqEvaluatorModel || config.groqModel || "openai/gpt-oss-120b";
+    const rawGroqModel = normalizeGroqModel(
+      (config as any).groqEvaluatorModel || config.groqModel,
+      "llama-3.3-70b-versatile"
+    );
     const candidateModels = Array.from(
-      new Set([rawGroqModel, "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"])
+      new Set([
+        rawGroqModel,
+        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "qwen/qwen3-32b",
+        "openai/gpt-oss-20b",
+        "llama-3.1-8b-instant",
+      ])
     );
 
     for (const model of candidateModels) {
       for (const key of keys) {
+        if (modelCooldownBreaker.isCooledDown("groq", model, key)) {
+          continue;
+        }
         try {
           const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
@@ -391,10 +429,77 @@ ${learnerText}
           });
 
           if (!res.ok) {
+            const retryAfter = res.headers?.get?.("retry-after") || null;
             if (res.status === 429 || res.status === 403 || res.status === 503) {
+              modelCooldownBreaker.markFailure("groq", model, key, res.status, retryAfter);
               continue;
             }
             if (res.status === 404 || res.status === 400) {
+              modelCooldownBreaker.markFailure("groq", model, key, res.status);
+              break;
+            }
+            continue;
+          }
+
+          const data = (await res.json()) as any;
+          const rawJson = data?.choices?.[0]?.message?.content;
+          if (!rawJson) continue;
+
+          return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
+        } catch {
+          continue;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  private static async evaluateWithOpenAI(
+    systemPrompt: string,
+    userPrompt: string,
+    criteria: RubricCriterionInput[],
+    stage1Results: CriterionEvaluationItem[]
+  ): Promise<HybridEvaluationResult | null> {
+    const keys = parseApiKeyPool(config.openaiApiKey);
+    if (keys.length === 0) return null;
+
+    const candidateModels = Array.from(
+      new Set([config.openaiEvaluatorModel || "gpt-4o-mini", "gpt-4o-mini", "gpt-4o"])
+    );
+
+    for (const model of candidateModels) {
+      for (const key of keys) {
+        if (modelCooldownBreaker.isCooledDown("openai", model, key)) {
+          continue;
+        }
+        try {
+          const res = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              temperature: 0.0,
+              max_tokens: 900,
+              response_format: { type: "json_object" },
+            }),
+          });
+
+          if (!res.ok) {
+            const retryAfter = res.headers?.get?.("retry-after") || null;
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              modelCooldownBreaker.markFailure("openai", model, key, res.status, retryAfter);
+              continue;
+            }
+            if (res.status === 404 || res.status === 400) {
+              modelCooldownBreaker.markFailure("openai", model, key, res.status);
               break;
             }
             continue;
@@ -421,7 +526,11 @@ ${learnerText}
     modelName: string
   ): HybridEvaluationResult | null {
     try {
-      const parsed = JSON.parse(rawJson);
+      const cleaned = stripReasoningTags(rawJson)
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
       const llmItems: any[] = Array.isArray(parsed.criteriaResults) ? parsed.criteriaResults : [];
 
       const merged: CriterionEvaluationItem[] = criteria.map((crit, idx) => {

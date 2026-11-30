@@ -15,13 +15,13 @@ CORS_ORIGIN = "https://certify.studio, https://www.certify.studio, https://certi
 BETTER_AUTH_URL = "https://api.certify.studio"
 EMAIL_FROM = "certify.auth@gmail.com"
 RULE_VERSION = "2026.1"
-PROMPT_VERSION = "2026-10-v1"
+PROMPT_VERSION = "2026-11-v2"
 ED25519_KEY_ID = "certify-2026-key-1"
 AI_PROVIDER = "gemini"
 GEMINI_TUTOR_MODEL = "gemini-3-flash-preview"
 GEMINI_EVALUATOR_MODEL = "gemini-3-flash-preview"
-GROQ_TUTOR_MODEL = "openai/gpt-oss-120b"
-GROQ_EVALUATOR_MODEL = "openai/gpt-oss-120b"
+GROQ_TUTOR_MODEL = "llama-3.3-70b-versatile"
+GROQ_EVALUATOR_MODEL = "llama-3.3-70b-versatile"
 ALLOW_DEV_AI_FALLBACK = "true"
 
 # Production bindings to be bound in Cloudflare dashboard
