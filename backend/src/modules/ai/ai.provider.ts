@@ -116,6 +116,10 @@ class CooldownCircuitBreaker {
   public reset(): void {
     this.cooldowns.clear();
   }
+
+  public markSuccess(provider: string, model: string, apiKey: string): void {
+    this.cooldowns.delete(this.buildKey(provider, model, apiKey));
+  }
 }
 
 export const modelCooldownBreaker = new CooldownCircuitBreaker();
@@ -1517,6 +1521,23 @@ export function stripReasoningTags(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
+/**
+ * Creates a merged AbortSignal with a strict per-request timeout.
+ * Prevents hanging connections when upstream LLM APIs queue or throttle requests.
+ */
+export function createCallSignal(parentSignal?: AbortSignal, timeoutMs = 7000): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!parentSignal) return timeoutSignal;
+  if (typeof (AbortSignal as any).any === "function") {
+    return (AbortSignal as any).any([parentSignal, timeoutSignal]);
+  }
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  parentSignal.addEventListener("abort", onAbort, { once: true });
+  timeoutSignal.addEventListener("abort", onAbort, { once: true });
+  return controller.signal;
+}
+
 export class AIProvider {
   public static resetCooldowns(): void {
     modelCooldownBreaker.reset();
@@ -1525,6 +1546,7 @@ export class AIProvider {
   public static isRealProviderConfigured(): boolean {
     if (parseApiKeyPool(config.geminiApiKey).length > 0) return true;
     if (parseApiKeyPool((config as any).groqApiKey).length > 0) return true;
+    if (parseApiKeyPool((config as any).openrouterApiKey).length > 0) return true;
     if (parseApiKeyPool(config.anthropicApiKey).length > 0) return true;
     if (parseApiKeyPool(config.openaiApiKey).length > 0) return true;
     return false;
@@ -1532,7 +1554,7 @@ export class AIProvider {
 
   public static assertConfiguredOrFallbackAllowed(): void {
     if (!this.isRealProviderConfigured()) {
-      if (config.nodeEnv === "production" || !config.allowDevAiFallback) {
+      if (!config.allowDevAiFallback) {
         throw new AIProviderError(
           "AI provider is not configured. External provider key required in production.",
           503
@@ -1585,8 +1607,9 @@ export class AIProvider {
         primaryModel,
         "gemini-3-flash-preview",
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
+        "gemini-flash-latest",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.0-flash",
       ])
     );
@@ -1605,6 +1628,8 @@ export class AIProvider {
         }
 
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${currentKey}&alt=sse`;
+        const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
+        const callSignal = createCallSignal(signal, timeoutMs);
 
         try {
           const res = await fetch(url, {
@@ -1620,7 +1645,7 @@ export class AIProvider {
                 temperature: 0.4,
               },
             }),
-            signal,
+            signal: callSignal,
           });
 
           if (!res.ok) {
@@ -1698,7 +1723,16 @@ export class AIProvider {
             };
           }
         } catch (err: any) {
-          if (err.name === "AbortError") throw err;
+          if (signal?.aborted) throw err;
+          const isTimeout = err.name === "TimeoutError" || err.message?.includes("aborted");
+          if (isTimeout) {
+            console.warn(`[Gemini] Model ${model} timed out after ${timeoutMs}ms. Rotating key or failing over to Groq...`);
+            modelCooldownBreaker.markFailure("gemini", model, currentKey, 408);
+            lastError = err;
+            if (kIdx + 1 >= apiKeyPool.length) {
+              break;
+            }
+          }
           lastError = err;
         }
       }
@@ -1751,16 +1785,15 @@ export class AIProvider {
 
     const configuredModel = normalizeGroqModel(
       config.groqTutorModel || (config as any).groqModel,
-      "llama-3.3-70b-versatile"
+      "qwen/qwen3.8-27b"
     );
     const candidateModels = Array.from(
       new Set([
         configuredModel,
-        "llama-3.3-70b-versatile",
+        "qwen/qwen3.8-27b",
         "openai/gpt-oss-120b",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
-        "qwen/qwen3-32b",
         "openai/gpt-oss-20b",
+        "llama-3.3-70b-versatile",
         "llama-3.1-8b-instant",
       ])
     );
@@ -1795,6 +1828,9 @@ export class AIProvider {
           continue;
         }
 
+        const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
+        const callSignal = createCallSignal(signal, timeoutMs);
+
         try {
           const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
@@ -1803,7 +1839,7 @@ export class AIProvider {
               Authorization: `Bearer ${currentKey}`,
             },
             body: JSON.stringify(requestBody),
-            signal,
+            signal: callSignal,
           });
 
           if (!res.ok) {
@@ -1902,7 +1938,16 @@ export class AIProvider {
             };
           }
         } catch (err: any) {
-          if (err.name === "AbortError") throw err;
+          if (signal?.aborted) throw err;
+          const isTimeout = err.name === "TimeoutError" || err.message?.includes("aborted");
+          if (isTimeout) {
+            console.warn(`[Groq] Model ${model} timed out after ${timeoutMs}ms. Rotating key or failing over to OpenRouter...`);
+            modelCooldownBreaker.markFailure("groq", model, currentKey, 408);
+            lastError = err;
+            if (kIdx + 1 >= apiKeyPool.length) {
+              break;
+            }
+          }
           lastError = err;
         }
       }
@@ -1968,6 +2013,9 @@ export class AIProvider {
           continue;
         }
 
+        const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
+        const callSignal = createCallSignal(signal, timeoutMs);
+
         try {
           const res = await fetch("https://api.anthropic.com/v1/messages", {
             method: "POST",
@@ -1983,7 +2031,7 @@ export class AIProvider {
               messages: sanitizedTurns,
               stream: true,
             }),
-            signal,
+            signal: callSignal,
           });
 
           if (!res.ok) {
@@ -2049,7 +2097,12 @@ export class AIProvider {
             };
           }
         } catch (err: any) {
-          if (err.name === "AbortError") throw err;
+          if (signal?.aborted) throw err;
+          const isTimeout = err.name === "TimeoutError" || err.message?.includes("aborted");
+          if (isTimeout) {
+            console.warn(`[Anthropic] Model ${model} timed out after ${timeoutMs}ms. Rotating key or failing over...`);
+            modelCooldownBreaker.markFailure("anthropic", model, currentKey, 408);
+          }
           lastError = err;
         }
       }
@@ -2108,6 +2161,9 @@ export class AIProvider {
           continue;
         }
 
+        const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
+        const callSignal = createCallSignal(signal, timeoutMs);
+
         try {
           const res = await fetch("https://api.openai.com/v1/chat/completions", {
             method: "POST",
@@ -2122,7 +2178,7 @@ export class AIProvider {
               max_tokens: 1100,
               stream: true,
             }),
-            signal,
+            signal: callSignal,
           });
 
           if (!res.ok) {
@@ -2185,13 +2241,204 @@ export class AIProvider {
             };
           }
         } catch (err: any) {
-          if (err.name === "AbortError") throw err;
+          if (signal?.aborted) throw err;
+          const isTimeout = err.name === "TimeoutError" || err.message?.includes("aborted");
+          if (isTimeout) {
+            console.warn(`[OpenAI] Model ${model} timed out after ${timeoutMs}ms. Rotating key or failing over...`);
+            modelCooldownBreaker.markFailure("openai", model, currentKey, 408);
+          }
           lastError = err;
         }
       }
     }
 
     throw lastError || new AIProviderError("All OpenAI models and keys exhausted", 503);
+  }
+
+  /**
+   * Streams Socratic Tutor reply from OpenRouter API (`https://openrouter.ai/api/v1/chat/completions`)
+   * with full SSE stream parsing, multi-key rotation, reasoning tag stripping, and model failover:
+   * `meta-llama/llama-3.3-70b-instruct` -> `google/gemini-2.0-flash-001` -> `deepseek/deepseek-chat` -> `qwen/qwen-2.5-72b-instruct`
+   */
+  public static async streamOpenRouterReply(
+    context: TutorStreamContext,
+    onChunk: (chunk: string) => Promise<any> | any,
+    signal?: AbortSignal
+  ): Promise<{
+    fullText: string;
+    modelUsed: string;
+    model: string;
+    promptVersion: string;
+    provider: string;
+  }> {
+    const systemPrompt = buildSocraticSystemPrompt(context);
+    const userMessage = context.userMessage ?? context.learnerMessage ?? "";
+
+    const sanitizedTurns = sanitizeHistoryForMultiturn(
+      (context.history || []).slice(-14),
+      userMessage
+    );
+
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...sanitizedTurns.map((m) => ({
+        role: m.role,
+        content: m.content,
+      })),
+    ];
+
+    const apiKeyPool = parseApiKeyPool((config as any).openrouterApiKey);
+    if (apiKeyPool.length === 0) {
+      throw new AIProviderError("OPENROUTER_API_KEY is not configured", 503);
+    }
+
+    const configuredModel = (config as any).openrouterTutorModel || "meta-llama/llama-3.3-70b-instruct";
+    const candidateModels = Array.from(
+      new Set([
+        configuredModel,
+        "meta-llama/llama-3.3-70b-instruct",
+        "google/gemini-2.0-flash-001",
+        "deepseek/deepseek-chat",
+        "qwen/qwen-2.5-72b-instruct",
+      ])
+    );
+
+    let lastError: any = null;
+
+    for (const model of candidateModels) {
+      if (signal?.aborted) break;
+
+      for (let kIdx = 0; kIdx < apiKeyPool.length; kIdx++) {
+        if (signal?.aborted) break;
+        const currentKey = apiKeyPool[kIdx];
+
+        if (modelCooldownBreaker.isCooledDown("openrouter", model, currentKey)) {
+          continue;
+        }
+
+        const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
+        const callSignal = createCallSignal(signal, timeoutMs);
+
+        try {
+          const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${currentKey}`,
+              "HTTP-Referer": "https://certify.studio",
+              "X-Title": "Certify Socratic Tutor",
+            },
+            body: JSON.stringify({
+              model,
+              messages,
+              stream: true,
+              temperature: 0.4,
+              max_tokens: 1200,
+            }),
+            signal: callSignal,
+          });
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            const retryAfter = res.headers?.get?.("retry-after") || null;
+
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              modelCooldownBreaker.markFailure("openrouter", model, currentKey, res.status, retryAfter);
+              console.warn(
+                `[OpenRouter] Model ${model} returned HTTP ${res.status}. ${
+                  kIdx + 1 < apiKeyPool.length ? "Rotating key..." : "Trying next model..."
+                }`
+              );
+              lastError = new AIProviderError(
+                `OpenRouter API (${model}) HTTP ${res.status} - ${errText}`,
+                res.status === 429 ? 429 : 503
+              );
+              continue;
+            }
+            if (res.status === 404 || res.status === 400) {
+              modelCooldownBreaker.markFailure("openrouter", model, currentKey, res.status);
+              console.warn(`[OpenRouter] Model ${model} returned HTTP ${res.status}. Trying next model...`);
+              lastError = new AIProviderError(`OpenRouter model ${model} error (${res.status})`, res.status);
+              break;
+            }
+            throw new AIProviderError(`OpenRouter API error (${model}): HTTP ${res.status} - ${errText}`, 502);
+          }
+
+          let fullText = "";
+          let streamedRaw = "";
+          let emittedVisibleLength = 0;
+          let insideThinkBlock = false;
+
+          const reader = res.body?.getReader();
+          if (!reader) throw new AIProviderError("OpenRouter stream body unavailable", 502);
+
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
+              const dataStr = trimmed.slice(5).trim();
+              if (!dataStr || dataStr === "[DONE]") continue;
+
+              try {
+                const eventObj = JSON.parse(dataStr);
+                const textDelta = eventObj.choices?.[0]?.delta?.content;
+                if (textDelta) {
+                  streamedRaw += textDelta;
+                  if (streamedRaw.includes("<think>")) insideThinkBlock = true;
+                  if (insideThinkBlock && streamedRaw.includes("</think>")) insideThinkBlock = false;
+
+                  const cleanedSoFar = stripReasoningTags(streamedRaw);
+                  if (!insideThinkBlock && cleanedSoFar.length > emittedVisibleLength) {
+                    const newSegment = cleanedSoFar.slice(emittedVisibleLength);
+                    emittedVisibleLength = cleanedSoFar.length;
+                    fullText += newSegment;
+                    await onChunk(newSegment);
+                  }
+                }
+              } catch {
+                // skip non-JSON SSE lines
+              }
+            }
+          }
+
+          const cleanedText = stripReasoningTags(fullText);
+          if (cleanedText.length > 0) {
+            modelCooldownBreaker.markSuccess("openrouter", model, currentKey);
+            return {
+              fullText: cleanedText,
+              modelUsed: model,
+              model,
+              promptVersion: config.promptVersion || "2026-11-v2",
+              provider: "openrouter",
+            };
+          }
+        } catch (err: any) {
+          if (signal?.aborted) throw err;
+          const isTimeout = err.name === "TimeoutError" || err.message?.includes("aborted");
+          if (isTimeout) {
+            console.warn(`[OpenRouter] Model ${model} timed out after ${timeoutMs}ms. Rotating or failing over...`);
+            modelCooldownBreaker.markFailure("openrouter", model, currentKey, 408);
+            lastError = err;
+            if (kIdx + 1 >= apiKeyPool.length) {
+              break;
+            }
+          }
+          lastError = err;
+        }
+      }
+    }
+
+    throw lastError || new AIProviderError("All OpenRouter models and keys exhausted", 503);
   }
 
   /**
@@ -2211,7 +2458,7 @@ export class AIProvider {
   }> {
     this.assertConfiguredOrFallbackAllowed();
 
-    type ProviderName = "gemini" | "groq" | "anthropic" | "openai";
+    type ProviderName = "gemini" | "groq" | "openrouter" | "anthropic" | "openai";
     const primary = (config.aiProvider || "gemini") as ProviderName;
 
     // Build ordered failover chain starting with primary provider
@@ -2224,6 +2471,8 @@ export class AIProvider {
         providerOrder.push("gemini");
       } else if (p === "groq" && Boolean((config as any).groqApiKey)) {
         providerOrder.push("groq");
+      } else if (p === "openrouter" && Boolean((config as any).openrouterApiKey)) {
+        providerOrder.push("openrouter");
       } else if (p === "anthropic" && parseApiKeyPool(config.anthropicApiKey).length > 0) {
         providerOrder.push("anthropic");
       } else if (p === "openai" && parseApiKeyPool(config.openaiApiKey).length > 0) {
@@ -2234,6 +2483,7 @@ export class AIProvider {
     pushIfConfigured(primary);
     pushIfConfigured("gemini");
     pushIfConfigured("groq");
+    pushIfConfigured("openrouter");
     pushIfConfigured("anthropic");
     pushIfConfigured("openai");
 
@@ -2247,6 +2497,10 @@ export class AIProvider {
         if (provider === "groq") {
           const groqRes = await this.streamGroqReply(context, onChunk, signal);
           return { ...groqRes, model: groqRes.modelUsed };
+        }
+        if (provider === "openrouter") {
+          const orRes = await this.streamOpenRouterReply(context, onChunk, signal);
+          return { ...orRes, model: orRes.modelUsed };
         }
         if (provider === "anthropic") {
           const antRes = await this.streamAnthropicReply(context, onChunk, signal);

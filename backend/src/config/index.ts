@@ -15,6 +15,9 @@ export const RETIRED_MODELS = new Set([
 
 export const SUPPORTED_GEMINI_MODELS = [
   "gemini-3-flash-preview",
+  "gemini-flash-latest",
+  "gemini-3.5-flash",
+  "gemini-3.1-flash-lite",
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
   "gemini-2.5-pro",
@@ -22,12 +25,21 @@ export const SUPPORTED_GEMINI_MODELS = [
 ] as const;
 
 export const SUPPORTED_GROQ_MODELS = [
-  "llama-3.3-70b-versatile",
+  "qwen/qwen3.8-27b",
   "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
   "meta-llama/llama-4-scout-17b-16e-instruct",
   "qwen/qwen3-32b",
-  "openai/gpt-oss-20b",
   "llama-3.1-8b-instant",
+] as const;
+
+export const SUPPORTED_OPENROUTER_MODELS = [
+  "meta-llama/llama-3.3-70b-instruct",
+  "google/gemini-2.0-flash-001",
+  "deepseek/deepseek-chat",
+  "qwen/qwen-2.5-72b-instruct",
+  "mistralai/mistral-small-24b-instruct-2501",
 ] as const;
 
 export const SUPPORTED_ANTHROPIC_MODELS = [
@@ -89,8 +101,16 @@ export const config = {
   get nodeEnv() { return customNodeEnv || process.env.NODE_ENV || "development"; },
   set nodeEnv(v: string) { customNodeEnv = v; },
   get corsOrigin() { return process.env.CORS_ORIGIN || "https://certify.pages.dev"; },
-  get aiProvider() { return (process.env.AI_PROVIDER || "gemini") as "anthropic" | "openai" | "gemini" | "groq"; },
-  set aiProvider(v: "anthropic" | "openai" | "gemini" | "groq") { process.env.AI_PROVIDER = v; },
+  get aiProvider() { return (process.env.AI_PROVIDER || "gemini") as "gemini" | "groq" | "openrouter" | "anthropic" | "openai"; },
+  set aiProvider(v: "gemini" | "groq" | "openrouter" | "anthropic" | "openai") { process.env.AI_PROVIDER = v; },
+  get openrouterApiKey() { return process.env.OPENROUTER_API_KEY || ""; },
+  set openrouterApiKey(v: string) { process.env.OPENROUTER_API_KEY = v; },
+  get openrouterTutorModel() { return process.env.OPENROUTER_TUTOR_MODEL || "meta-llama/llama-3.3-70b-instruct"; },
+  set openrouterTutorModel(v: string) { process.env.OPENROUTER_TUTOR_MODEL = v; },
+  get openrouterEvaluatorModel() { return process.env.OPENROUTER_EVALUATOR_MODEL || "meta-llama/llama-3.3-70b-instruct"; },
+  set openrouterEvaluatorModel(v: string) { process.env.OPENROUTER_EVALUATOR_MODEL = v; },
+  get aiRequestTimeoutMs() { return parseInt(process.env.AI_REQUEST_TIMEOUT_MS || "7000", 10); },
+  set aiRequestTimeoutMs(v: number) { process.env.AI_REQUEST_TIMEOUT_MS = String(v); },
   get anthropicApiKey() { return process.env.ANTHROPIC_API_KEY || ""; },
   set anthropicApiKey(v: string) { process.env.ANTHROPIC_API_KEY = v; },
   get groqApiKey() { return process.env.GROQ_API_KEY || ""; },

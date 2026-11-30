@@ -1319,75 +1319,94 @@ sessionsHonoRouter.post(
           (aiResult?.fullText || fullAiResponse || "").trim() ||
           generateIntelligentSocraticFallback(streamContext);
 
-        const aiMessage = await prisma.chatMessage.create({
-          data: {
-            sessionId: learningSession.id,
-            sender: "AI_TUTOR",
-            content: finalContentToSave,
-          },
-        });
+        try {
+          const aiMessage = await prisma.chatMessage.create({
+            data: {
+              sessionId: learningSession.id,
+              sender: "AI_TUTOR",
+              content: finalContentToSave,
+            },
+          });
 
-        // Emit rubric & BKT mastery telemetry
-        if (targetConcept && evaluation && persistedRubric) {
+          // Emit rubric & BKT mastery telemetry
+          if (targetConcept && evaluation && persistedRubric) {
+            await stream.writeSSE({
+              event: "rubric_update",
+              data: JSON.stringify({
+                conceptId: targetConcept.id,
+                conceptName: targetConcept.name,
+                weightedScore: evaluation.weightedScore,
+                hasCriticalMisconception: evaluation.hasCriticalMisconception,
+                overallSummary: evaluation.overallSummary,
+                criteriaResults: evaluation.criteriaResults,
+                demonstratedCriteriaCount:
+                  persistedRubric.demonstratedCriteriaCount,
+                totalCriteriaCount: persistedRubric.totalCriteriaCount,
+                newlyDemonstratedStatements:
+                  persistedRubric.newlyDemonstratedStatements,
+              }),
+            });
+
+            await stream.writeSSE({
+              event: "state_update",
+              data: JSON.stringify({
+                conceptId: targetConcept.id,
+                conceptName: targetConcept.name,
+                previousMastery: existingMastery?.pMastery ?? 0.15,
+                newMastery: persistedRubric.conceptPMastery,
+                state: persistedRubric.conceptState,
+                isDemonstrated:
+                  evaluation.weightedScore >= 0.7 &&
+                  !evaluation.hasCriticalMisconception,
+                confidence: evaluation.weightedScore,
+                reasoning: evaluation.overallSummary,
+              }),
+            });
+          }
+
+          let progressionSnapshot: any = null;
+          try {
+            // Build complete progression snapshot so frontend studio updates its stepper & CTAs immediately
+            progressionSnapshot = await buildSessionProgressionSnapshot({
+              enrollmentId: learningSession.enrollmentId,
+              chapterId: learningSession.chapterId,
+              currentSectionId: activeSection?.id || learningSession.currentSectionId,
+            });
+          } catch (snapErr: any) {
+            console.warn("[sessions.hono] buildSessionProgressionSnapshot non-fatal error:", snapErr?.message);
+          }
+
           await stream.writeSSE({
-            event: "rubric_update",
+            event: "section_status",
             data: JSON.stringify({
-              conceptId: targetConcept.id,
-              conceptName: targetConcept.name,
-              weightedScore: evaluation.weightedScore,
-              hasCriticalMisconception: evaluation.hasCriticalMisconception,
-              overallSummary: evaluation.overallSummary,
-              criteriaResults: evaluation.criteriaResults,
-              demonstratedCriteriaCount:
-                persistedRubric.demonstratedCriteriaCount,
-              totalCriteriaCount: persistedRubric.totalCriteriaCount,
-              newlyDemonstratedStatements:
-                persistedRubric.newlyDemonstratedStatements,
+              ...(sectionTurnStatus || {}),
+              progressionTransition,
+              progressionSnapshot,
             }),
           });
 
           await stream.writeSSE({
-            event: "state_update",
+            event: "done",
             data: JSON.stringify({
-              conceptId: targetConcept.id,
-              conceptName: targetConcept.name,
-              previousMastery: existingMastery?.pMastery ?? 0.15,
-              newMastery: persistedRubric.conceptPMastery,
-              state: persistedRubric.conceptState,
-              isDemonstrated:
-                evaluation.weightedScore >= 0.7 &&
-                !evaluation.hasCriticalMisconception,
-              confidence: evaluation.weightedScore,
-              reasoning: evaluation.overallSummary,
+              messageId: aiMessage.id,
+              provider: aiResult?.provider || "curriculum-fallback",
+              model: aiResult?.model || "socratic-curriculum-engine-v4",
+              progressionSnapshot,
             }),
           });
+        } catch (postStreamErr: any) {
+          console.error(
+            "[sessions.hono] Post-stream persistence/telemetry error:",
+            postStreamErr?.message || postStreamErr
+          );
+          await stream.writeSSE({
+            event: "done",
+            data: JSON.stringify({
+              provider: aiResult?.provider || "curriculum-fallback",
+              model: aiResult?.model || "socratic-curriculum-engine-v4",
+            }),
+          }).catch(() => {});
         }
-
-        // Build complete progression snapshot so frontend studio updates its stepper & CTAs immediately
-        const progressionSnapshot = await buildSessionProgressionSnapshot({
-          enrollmentId: learningSession.enrollmentId,
-          chapterId: learningSession.chapterId,
-          currentSectionId: activeSection?.id || learningSession.currentSectionId,
-        });
-
-        await stream.writeSSE({
-          event: "section_status",
-          data: JSON.stringify({
-            ...(sectionTurnStatus || {}),
-            progressionTransition,
-            progressionSnapshot,
-          }),
-        });
-
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({
-            messageId: aiMessage.id,
-            provider: aiResult.provider,
-            model: aiResult.model,
-            progressionSnapshot,
-          }),
-        });
       });
     } catch (err: any) {
       return c.json(

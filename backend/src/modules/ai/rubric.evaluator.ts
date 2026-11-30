@@ -275,18 +275,23 @@ Learner Response:
 ${learnerText}
 """`;
 
-    type EvalProvider = "gemini" | "groq" | "openai";
+    type EvalProvider = "gemini" | "groq" | "openrouter" | "openai";
     const order: EvalProvider[] = [];
-    if (config.aiProvider === "groq" && parseApiKeyPool(config.groqApiKey).length > 0) {
+    if (config.aiProvider === "groq" && parseApiKeyPool((config as any).groqApiKey).length > 0) {
       order.push("groq");
+    } else if ((config as any).aiProvider === "openrouter" && parseApiKeyPool((config as any).openrouterApiKey).length > 0) {
+      order.push("openrouter");
     }
-    if (parseApiKeyPool(config.geminiApiKey).length > 0) {
+    if (!order.includes("gemini") && parseApiKeyPool(config.geminiApiKey).length > 0) {
       order.push("gemini");
     }
-    if (!order.includes("groq") && parseApiKeyPool(config.groqApiKey).length > 0) {
+    if (!order.includes("groq") && parseApiKeyPool((config as any).groqApiKey).length > 0) {
       order.push("groq");
     }
-    if (parseApiKeyPool(config.openaiApiKey).length > 0) {
+    if (!order.includes("openrouter") && parseApiKeyPool((config as any).openrouterApiKey).length > 0) {
+      order.push("openrouter");
+    }
+    if (!order.includes("openai") && parseApiKeyPool(config.openaiApiKey).length > 0) {
       order.push("openai");
     }
 
@@ -297,6 +302,9 @@ ${learnerText}
       } else if (provider === "groq") {
         const groqRes = await this.evaluateWithGroq(systemPrompt, userPrompt, criteria, stage1Results);
         if (groqRes) return groqRes;
+      } else if (provider === "openrouter") {
+        const orRes = await this.evaluateWithOpenRouter(systemPrompt, userPrompt, criteria, stage1Results);
+        if (orRes) return orRes;
       } else if (provider === "openai") {
         const oaiRes = await this.evaluateWithOpenAI(systemPrompt, userPrompt, criteria, stage1Results);
         if (oaiRes) return oaiRes;
@@ -323,12 +331,15 @@ ${learnerText}
       new Set([
         primaryModel,
         "gemini-3-flash-preview",
+        "gemini-flash-latest",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
         "gemini-2.0-flash",
       ])
     );
+
+    const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
 
     for (const model of candidateModels) {
       for (const key of keys) {
@@ -350,6 +361,7 @@ ${learnerText}
                 responseMimeType: "application/json",
               },
             }),
+            signal: AbortSignal.timeout(timeoutMs),
           });
 
           if (!res.ok) {
@@ -369,8 +381,14 @@ ${learnerText}
           const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
           if (!rawJson) continue;
 
+          modelCooldownBreaker.markSuccess("gemini", model, key);
           return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
-        } catch {
+        } catch (err: any) {
+          const isTimeout = err?.name === "TimeoutError" || err?.message?.includes("aborted");
+          if (isTimeout) {
+            modelCooldownBreaker.markFailure("gemini", model, key, 408);
+            break;
+          }
           continue;
         }
       }
@@ -390,19 +408,19 @@ ${learnerText}
 
     const rawGroqModel = normalizeGroqModel(
       (config as any).groqEvaluatorModel || config.groqModel,
-      "llama-3.3-70b-versatile"
+      "qwen/qwen3.8-27b"
     );
     const candidateModels = Array.from(
       new Set([
         rawGroqModel,
-        "llama-3.3-70b-versatile",
+        "qwen/qwen3.8-27b",
         "openai/gpt-oss-120b",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
-        "qwen/qwen3-32b",
         "openai/gpt-oss-20b",
-        "llama-3.1-8b-instant",
+        "llama-3.3-70b-versatile",
       ])
     );
+
+    const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
 
     for (const model of candidateModels) {
       for (const key of keys) {
@@ -426,6 +444,7 @@ ${learnerText}
               max_tokens: 900,
               response_format: { type: "json_object" },
             }),
+            signal: AbortSignal.timeout(timeoutMs),
           });
 
           if (!res.ok) {
@@ -445,8 +464,94 @@ ${learnerText}
           const rawJson = data?.choices?.[0]?.message?.content;
           if (!rawJson) continue;
 
+          modelCooldownBreaker.markSuccess("groq", model, key);
           return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
-        } catch {
+        } catch (err: any) {
+          const isTimeout = err?.name === "TimeoutError" || err?.message?.includes("aborted");
+          if (isTimeout) {
+            modelCooldownBreaker.markFailure("groq", model, key, 408);
+            break;
+          }
+          continue;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  private static async evaluateWithOpenRouter(
+    systemPrompt: string,
+    userPrompt: string,
+    criteria: RubricCriterionInput[],
+    stage1Results: CriterionEvaluationItem[]
+  ): Promise<HybridEvaluationResult | null> {
+    const keys = parseApiKeyPool((config as any).openrouterApiKey);
+    if (keys.length === 0) return null;
+
+    const candidateModels = Array.from(
+      new Set([
+        (config as any).openrouterEvaluatorModel || "meta-llama/llama-3.3-70b-instruct",
+        "meta-llama/llama-3.3-70b-instruct",
+        "google/gemini-2.0-flash-001",
+        "deepseek/deepseek-chat",
+        "qwen/qwen-2.5-72b-instruct",
+      ])
+    );
+
+    const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
+
+    for (const model of candidateModels) {
+      for (const key of keys) {
+        if (modelCooldownBreaker.isCooledDown("openrouter", model, key)) {
+          continue;
+        }
+        try {
+          const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`,
+              "HTTP-Referer": "https://certify.studio",
+              "X-Title": "Certify Socratic Tutor",
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              temperature: 0.1,
+              response_format: { type: "json_object" },
+            }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+
+          if (!res.ok) {
+            const retryAfter = res.headers?.get?.("retry-after") || null;
+            if (res.status === 429 || res.status === 403 || res.status === 503) {
+              modelCooldownBreaker.markFailure("openrouter", model, key, res.status, retryAfter);
+              continue;
+            }
+            if (res.status === 404 || res.status === 400) {
+              modelCooldownBreaker.markFailure("openrouter", model, key, res.status);
+              break;
+            }
+            continue;
+          }
+
+          const data = (await res.json()) as any;
+          const rawJson = data?.choices?.[0]?.message?.content;
+          if (!rawJson) continue;
+
+          modelCooldownBreaker.markSuccess("openrouter", model, key);
+          return this.parseAndMergeLlmJson(rawJson, criteria, stage1Results, model);
+        } catch (err: any) {
+          const isTimeout = err?.name === "TimeoutError" || err?.message?.includes("aborted");
+          if (isTimeout) {
+            modelCooldownBreaker.markFailure("openrouter", model, key, 408);
+            break;
+          }
           continue;
         }
       }

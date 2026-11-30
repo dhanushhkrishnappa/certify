@@ -20,8 +20,11 @@ ED25519_KEY_ID = "certify-2026-key-1"
 AI_PROVIDER = "gemini"
 GEMINI_TUTOR_MODEL = "gemini-3-flash-preview"
 GEMINI_EVALUATOR_MODEL = "gemini-3-flash-preview"
-GROQ_TUTOR_MODEL = "llama-3.3-70b-versatile"
-GROQ_EVALUATOR_MODEL = "llama-3.3-70b-versatile"
+GROQ_TUTOR_MODEL = "qwen/qwen3.8-27b"
+GROQ_EVALUATOR_MODEL = "qwen/qwen3.8-27b"
+OPENROUTER_TUTOR_MODEL = "meta-llama/llama-3.3-70b-instruct"
+OPENROUTER_EVALUATOR_MODEL = "meta-llama/llama-3.3-70b-instruct"
+AI_REQUEST_TIMEOUT_MS = "7000"
 ALLOW_DEV_AI_FALLBACK = "true"
 
 # Production bindings to be bound in Cloudflare dashboard

@@ -36,6 +36,8 @@ describe("AIProvider Multi-Provider, Multi-Model & Multi-Key Auto-Fallback", () 
   const originalGeminiKey = config.geminiApiKey;
   const originalGroqKey = config.groqApiKey;
   const originalGroqTutorModel = config.groqTutorModel;
+  const originalOpenrouterKey = (config as any).openrouterApiKey;
+  const originalOpenrouterTutorModel = (config as any).openrouterTutorModel;
   const originalOpenaiKey = config.openaiApiKey;
   const originalAutoFallback = config.geminiAutoFallback;
   const originalProvider = config.aiProvider;
@@ -47,6 +49,8 @@ describe("AIProvider Multi-Provider, Multi-Model & Multi-Key Auto-Fallback", () 
     config.geminiApiKey = "test-gemini-key";
     config.groqApiKey = "";
     config.groqTutorModel = "llama-3.3-70b-versatile";
+    (config as any).openrouterApiKey = "";
+    (config as any).openrouterTutorModel = "meta-llama/llama-3.3-70b-instruct";
     config.openaiApiKey = "";
     config.geminiAutoFallback = true;
   });
@@ -57,6 +61,8 @@ describe("AIProvider Multi-Provider, Multi-Model & Multi-Key Auto-Fallback", () 
     config.geminiApiKey = originalGeminiKey;
     config.groqApiKey = originalGroqKey;
     config.groqTutorModel = originalGroqTutorModel;
+    (config as any).openrouterApiKey = originalOpenrouterKey;
+    (config as any).openrouterTutorModel = originalOpenrouterTutorModel;
     config.openaiApiKey = originalOpenaiKey;
     config.geminiAutoFallback = originalAutoFallback;
     config.aiProvider = originalProvider;
@@ -186,6 +192,58 @@ describe("AIProvider Multi-Provider, Multi-Model & Multi-Key Auto-Fallback", () 
     expect(result.provider).toBe("groq");
     expect(result.modelUsed).toBe("llama-3.3-70b-versatile");
     expect(result.fullText).toBe("Here is your fresh Groq failover explanation on inheritance!");
+    expect(result.fullText).not.toContain("<think>");
+  });
+
+  it("fails over from Groq to OpenRouter when Gemini and Groq hit rate limits or timeouts", async () => {
+    config.aiProvider = "gemini";
+    config.geminiApiKey = "gem-key-1";
+    config.groqApiKey = "groq-key-1";
+    (config as any).openrouterApiKey = "or-key-1";
+    (config as any).openrouterTutorModel = "meta-llama/llama-3.3-70b-instruct";
+
+    const globalFetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: () => "15" },
+          text: async () => "Gemini quota exhausted",
+        };
+      }
+      if (url.includes("api.groq.com")) {
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: () => "20" },
+          text: async () => "Groq rate limit exceeded",
+        };
+      }
+      if (url.includes("openrouter.ai")) {
+        return createMockSseResponse([
+          `data: ${JSON.stringify({
+            choices: [{ delta: { content: "<think>deep reasoning</think>OpenRouter meta-llama fallback stream." } }],
+          })}`,
+        ]);
+      }
+      throw new Error("Unexpected URL: " + url);
+    });
+    vi.stubGlobal("fetch", globalFetch);
+
+    const chunks: string[] = [];
+    const result = await AIProvider.streamTutorReply(
+      {
+        courseTitle: "Python Fundamentals",
+        chapterTitle: "Inheritance, Composition & Special Methods",
+        history: [],
+        userMessage: "Explain inheritance vs composition.",
+      },
+      (c) => chunks.push(c)
+    );
+
+    expect(result.provider).toBe("openrouter");
+    expect(result.modelUsed).toBe("meta-llama/llama-3.3-70b-instruct");
+    expect(result.fullText).toBe("OpenRouter meta-llama fallback stream.");
     expect(result.fullText).not.toContain("<think>");
   });
 

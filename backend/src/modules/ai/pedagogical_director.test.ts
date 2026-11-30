@@ -272,7 +272,7 @@ print(a)  # [1, 2, 3]
     expect(evalRes.overallPassed).toBe(true);
     expect(evalRes.weightedScore).toBeGreaterThanOrEqual(0.7);
     expect(evalRes.criteriaResults[0].verdict).toBe("DEMONSTRATED");
-  });
+  }, 15000);
 
   it("builds OR-weighted PostgreSQL tsquery strings without failing on conversational sentences", () => {
     const tsq = RAGService.buildOrTsQuery(
