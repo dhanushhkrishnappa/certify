@@ -3,8 +3,6 @@ import { motion, AnimatePresence } from "motion/react";
 import { gsap, ScrollTrigger, prefersReducedMotion } from "../../motion/motionVocabulary.js";
 import { StorySlideGap } from "./story/StorySlideGap.js";
 import { StorySlideSocraticMethod } from "./story/StorySlideSocraticMethod.js";
-import { StorySlideEvidence } from "./story/StorySlideEvidence.js";
-import { StorySlideOutcome } from "./story/StorySlideOutcome.js";
 
 interface HeroSectionProps {
   onExploreCourses: () => void;
@@ -65,26 +63,6 @@ const SLIDES: SlideMeta[] = [
       "An AI tutor asks questions, explores your reasoning, and helps you work through what you don't yet understand.",
     type: "graphic",
   },
-  {
-    id: 4,
-    number: "05",
-    eyebrow: "THE PROOF",
-    title: "THE PROOF",
-    headline: "Show what you can do.",
-    supporting:
-      "Practice and assessments help turn learning into evidence of what you understand.",
-    type: "graphic",
-  },
-  {
-    id: 5,
-    number: "06",
-    eyebrow: "THE OUTCOME",
-    title: "THE OUTCOME",
-    headline: "Learn. Demonstrate. Earn.",
-    supporting:
-      "Your learning and assessment evidence comes together in a credential you can verify.",
-    type: "graphic",
-  },
 ];
 
 export const HeroSection: React.FC<HeroSectionProps> = () => {
@@ -140,7 +118,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         trigger: sectionRef.current,
         pin: true,
         start: "top top",
-        end: "+=2800",
+        end: "+=1750",
         scrub: isReduced ? false : 0.5,
         anticipatePin: 1,
         onUpdate: (self) => {
@@ -149,15 +127,16 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
           const raw = self.progress; // 0.0 to 1.0
           // Hold the final slide slightly before unpinning
           const holdEnd = 0.88;
+          const maxIndex = SLIDES.length - 1;
           let floatIndex = 0;
           if (raw <= holdEnd) {
-            floatIndex = (raw / holdEnd) * (SLIDES.length - 1);
+            floatIndex = (raw / holdEnd) * maxIndex;
           } else {
-            floatIndex = SLIDES.length - 1;
+            floatIndex = maxIndex;
           }
 
           setSlideProgress(floatIndex);
-          const snapped = Math.round(floatIndex);
+          const snapped = Math.max(0, Math.min(maxIndex, Math.round(floatIndex)));
           setActiveSlide(snapped);
         },
       });
@@ -367,15 +346,9 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                   ) : slide.id === 1 ? (
                     /* Slide 02: THE GAP Kinetic Graphic */
                     <StorySlideGap isActive={isCurrent} />
-                  ) : slide.id === 3 ? (
+                  ) : (
                     /* Slide 04: THE SOLUTION Socratic Graphic */
                     <StorySlideSocraticMethod isActive={isCurrent} />
-                  ) : slide.id === 4 ? (
-                    /* Slide 05: THE PROOF Evidence Graphic */
-                    <StorySlideEvidence isActive={isCurrent} />
-                  ) : (
-                    /* Slide 06: THE OUTCOME Credential Graphic */
-                    <StorySlideOutcome isActive={isCurrent} />
                   )}
                 </div>
               );
@@ -398,7 +371,9 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
               <div className="flex items-center gap-2.5 text-[11px] font-mono uppercase tracking-[0.22em] text-[#E6CAA4] mb-1.5 font-medium">
                 <span>{SLIDES[activeSlide].eyebrow}</span>
                 <span className="text-white/20">/</span>
-                <span className="text-[#CFC2B4]/80">{SLIDES[activeSlide].number} — 06</span>
+                <span className="text-[#CFC2B4]/80">
+                  {SLIDES[activeSlide].number} — {String(SLIDES.length).padStart(2, "0")}
+                </span>
               </div>
 
               {/* Editorial Headline */}
