@@ -102,9 +102,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   return (
     <header
-      className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 mb-2 border-b select-none transition-colors duration-300 ${
-        isLight ? "border-black/[0.08]" : "border-white/[0.07]"
-      }`}
+      className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 select-none transition-colors duration-300"
       data-purpose="top-navigation-bar"
     >
       {/* Editorial Greeting / Breadcrumb / Page Title */}

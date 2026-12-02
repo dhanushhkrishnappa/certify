@@ -6,14 +6,7 @@ import type {
 } from "../types/index.js";
 import { api } from "../services/api.js";
 import { useTheme } from "../context/ThemeContext.js";
-import {
-  Award,
-  Play,
-  ArrowRight,
-  BookOpen,
-  Flame,
-  CheckCircle2,
-} from "lucide-react";
+import { Award, Play, ArrowRight, BookOpen } from "lucide-react";
 
 interface DashboardViewProps {
   user?: User | null;
@@ -40,6 +33,23 @@ interface UserActivityData {
 }
 
 const cleanTitle = (t?: string | null) => (t ? t.replace(/^\*+\s*/, "").trim() : "");
+
+const HEATMAP_CELL_CLASSES = {
+  light: [
+    "bg-slate-200/75",
+    "bg-emerald-200",
+    "bg-emerald-400",
+    "bg-emerald-600",
+    "bg-emerald-700",
+  ],
+  dark: [
+    "bg-white/[0.06]",
+    "bg-[#163B2F]",
+    "bg-[#1F634C]",
+    "bg-[#2AA076]",
+    "bg-[#4ADE80]",
+  ],
+} as const;
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   user: _user,
@@ -84,7 +94,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const activeCourse = courses.find((c) => c.slug === activeSlug) || courses[0];
   const hasCertificate = certificates.length > 0;
 
-  // Resolve active chapter from progression tree
   const activeLesson = useMemo(() => {
     if (!progression) return null;
     for (const mod of progression.modules) {
@@ -118,7 +127,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const allChaptersCompleted = totalChapters > 0 && completedChapters >= totalChapters;
   const isFullyCertified = hasCertificate || allChaptersCompleted;
 
-  // Real-time matrix fallback while hydrating
   const displayMatrix = useMemo(() => {
     if (activityData?.matrix && activityData.matrix.length > 0) {
       return activityData.matrix;
@@ -137,467 +145,345 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const longestStreak = activityData?.longestStreak ?? 0;
   const totalContributions = activityData?.totalContributions ?? 0;
 
+  const monthLabels = useMemo(() => {
+    const indices = [0, 5, 10, Math.max(0, displayMatrix.length - 1)];
+    const labels = indices.map((idx) => {
+      const sample = displayMatrix[idx]?.[0]?.dateStr;
+      return sample ? sample.split(" ")[0] : "";
+    });
+    if (labels.every(Boolean)) return labels;
+    const now = new Date();
+    return [-3, -2, -1, 0].map((offset) => {
+      const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+      return d.toLocaleDateString("en-US", { month: "short" });
+    });
+  }, [displayMatrix]);
+
+  // Surface tokens seamlessly matched to custom studio artwork backgrounds
+  const heroSurface = isLight
+    ? "bg-[#FAF8F5] border border-black/[0.08] text-slate-900 shadow-[0_12px_32px_-16px_rgba(15,23,42,0.12)]"
+    : "bg-[#111114] border border-white/[0.08] text-[#FEF5E5] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)]";
+
+  const cardSurface = isLight
+    ? "bg-[#FDFCFB] border border-black/[0.08] text-slate-900 shadow-[0_12px_32px_-16px_rgba(15,23,42,0.12)]"
+    : "bg-[#111114] border border-white/[0.08] text-[#FEF5E5] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)]";
+
+  const primaryBtn = isLight
+    ? "bg-[#0B0B0E] hover:bg-neutral-800 text-white"
+    : "bg-white hover:bg-[#EAE6DF] text-[#0B0B0E]";
+
+  const secondaryBtn = isLight
+    ? "bg-white hover:bg-slate-100 text-slate-700 border border-black/[0.1]"
+    : "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border border-white/[0.1]";
+
+  const mutedText = isLight ? "text-slate-500" : "text-zinc-400";
+  const bodyText = isLight ? "text-slate-600" : "text-zinc-400";
+  const kickerAccent = isLight ? "text-[#4C1D95]" : "text-[#E6CAA4]";
+  const dividerColor = isLight ? "border-black/[0.07]" : "border-white/[0.07]";
+  const cellPalette = isLight ? HEATMAP_CELL_CLASSES.light : HEATMAP_CELL_CLASSES.dark;
+
   return (
-    <div className="space-y-6 pb-12" data-purpose="main-dashboard-body">
-      {/* ========================================================= */}
-      {/* ROW 1: MAIN PYTHON HERO (8 cols) + GITHUB STREAK (4 cols) */}
-      {/* ========================================================= */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* CARD 1: MAIN PYTHON COURSE CARD (8 COLUMNS) */}
+    <div className="space-y-4 pb-10" data-purpose="main-dashboard-body">
+      {/* ROW 1: Standout Python Card (8 cols) + Compact Practice Activity (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* CARD 1: PYTHON HERO */}
         <section
           aria-label="Active Track Overview"
-          className={`xl:col-span-8 rounded-2xl p-7 md:p-9 relative overflow-hidden border transition-all duration-300 flex flex-col justify-between ${
-            isLight
-              ? "bg-white text-slate-900 border-slate-200/90 shadow-sm"
-              : "bg-[#0b0c10] text-white border-white/[0.08] shadow-[0_4px_30px_-4px_rgba(0,0,0,0.7)]"
-          }`}
+          className={`xl:col-span-8 rounded-2xl p-6 sm:px-7 sm:py-6 flex flex-col md:flex-row md:items-center justify-between gap-6 transition-colors duration-300 ${heroSurface}`}
         >
-          {/* Background Course Art - Dynamic Theme Adaptation */}
-          <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-            <img
-              src={isLight ? "/python-card-bg-light.jpg" : "/python-card-bg.jpg"}
-              alt=""
-              className={`w-full h-full object-cover object-right transition-opacity duration-300 ${
-                isLight ? "opacity-95" : "opacity-75"
-              }`}
-            />
-            {/* Gradient Scrim for crisp text contrast on the left */}
-            <div
-              className={`absolute inset-0 ${
-                isLight
-                  ? "bg-gradient-to-r from-white via-white/95 via-45% to-transparent"
-                  : "bg-gradient-to-r from-[#0b0c10] via-[#0b0c10]/85 via-50% to-transparent"
-              }`}
-            />
-          </div>
-
-          <div className="relative z-10 max-w-xl">
-            {/* Title with authentic official Python Logo */}
-            <div className="flex items-center space-x-3.5 mb-2.5">
-              <svg className="w-8 h-8 shrink-0 drop-shadow-sm" viewBox="0 0 110 110" fill="none">
-                <path
-                  d="M54.5 12C36.8 12 37.8 19.7 37.8 19.7L37.9 27.6H55v2.4H30.5C21.4 30 15 36.3 15 48.3c0 12.1 7.8 18.2 17 18.2h5.5v-8.5c0-4.8 4.2-9 9-9h17.1c3.8 0 7-3.2 7-7V27.6c0-4.4-4-15.6-16.1-15.6zm-8.8 6.5a2.5 2.5 0 110 5 2.5 2.5 0 010-5z"
-                  fill="#387EB8"
-                />
-                <path
-                  d="M55.5 98c17.7 0 16.7-7.7 16.7-7.7l-.1-7.9H55v-2.4h24.5c9.1 0 15.5-6.3 15.5-18.3 0-12.1-7.8-18.2-17-18.2h-5.5v8.5c0 4.8-4.2 9-9 9H46.4c-3.8 0-7 3.2-7 7v14.4c0 4.4 4 15.6 16.1 15.6zm8.8-6.5a2.5 2.5 0 110-5 2.5 2.5 0 010-5z"
-                  fill="#FFE873"
-                />
-              </svg>
-              <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight leading-tight">
-                CERTIFY – Python Fundamentals
-              </h1>
+          <div className="flex-1 min-w-0">
+            <div className={`font-mono text-[10px] uppercase tracking-[0.2em] font-medium mb-1.5 ${kickerAccent}`}>
+              Active Curriculum
             </div>
 
-            {/* Editorial Description */}
-            <p
-              className={`text-xs sm:text-sm font-sans leading-relaxed mb-7 max-w-lg ${
-                isLight ? "text-slate-700" : "text-neutral-300"
-              }`}
-            >
-              Comprehensive evaluation covering runtime memory topologies, object references, mutable
-              data structures, and rigorous algorithmic problem solving under Socratic assessment.
+            <h2 className="font-['Newsreader',Georgia,serif] text-2xl sm:text-[30px] font-normal tracking-[-0.02em] leading-[1.15]">
+              Python{" "}
+              <span
+                className={`italic font-['Cormorant_Garamond',Georgia,serif] font-semibold ${kickerAccent}`}
+              >
+                Fundamentals
+              </span>
+            </h2>
+
+            <p className={`font-['Inter',sans-serif] text-[12.5px] leading-[1.6] mt-2 max-w-md ${bodyText}`}>
+              Runtime memory topologies, object references, mutable data structures, and algorithmic reasoning under Socratic assessment.
             </p>
 
-            {/* Precision Progress Rail */}
-            <div className="space-y-2 mb-8 max-w-lg">
-              <div className="flex justify-between items-center text-xs font-mono">
-                <span
-                  className={`text-[11px] tracking-wider uppercase font-semibold ${
-                    isLight ? "text-slate-500" : "text-neutral-400"
-                  }`}
-                >
+            {/* Compact Progress Rail */}
+            <div className="mt-5 mb-5 max-w-md">
+              <div className="flex items-baseline justify-between mb-1.5">
+                <span className={`font-mono text-[10px] uppercase tracking-[0.14em] ${mutedText}`}>
                   Curriculum Progression
                 </span>
-                <span className="font-bold text-emerald-400">
+                <span className="font-mono text-xs tabular-nums font-semibold">
                   {percentComplete}%{" "}
-                  <span className={`font-normal text-[11px] ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
-                    {percentComplete === 100 ? "Fulfilled" : "Completed"}
+                  <span className={`font-normal ${mutedText}`}>
+                    ({completedChapters}/{totalChapters})
                   </span>
                 </span>
               </div>
               <div
-                className={`w-full rounded-full h-2 overflow-hidden border ${
-                  isLight
-                    ? "bg-slate-100 border-slate-200"
-                    : "bg-black/50 border-white/[0.08]"
+                className={`w-full h-1.5 rounded-full overflow-hidden ${
+                  isLight ? "bg-slate-200/75" : "bg-white/[0.07]"
                 }`}
               >
                 <div
-                  className="bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 h-full rounded-full transition-all duration-700 ease-out"
+                  className={`h-full rounded-full transition-all duration-700 ease-out ${
+                    isLight ? "bg-emerald-600" : "bg-emerald-400"
+                  }`}
                   style={{ width: `${percentComplete}%` }}
                 />
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-3">
+            {/* Cleanly Padded Single-Row Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
+                type="button"
                 onClick={() => onContinueCourse(activeSlug)}
-                className={`px-5 py-2.5 rounded-lg font-semibold text-xs flex items-center space-x-2 transition-all shadow-md active:scale-95 cursor-pointer ${
-                  isLight
-                    ? "bg-slate-950 hover:bg-slate-800 text-white"
-                    : "bg-white hover:bg-neutral-100 text-slate-950 shadow-white/5"
-                }`}
+                className={`h-10 px-5 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.99] cursor-pointer whitespace-nowrap ${primaryBtn}`}
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
+                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                 <span>
                   {isFullyCertified
-                    ? "Launch Socratic AI Sandbox"
+                    ? "Launch Sandbox"
                     : progression
-                    ? "Continue Socratic Learning"
-                    : "Enroll & Start Track"}
+                    ? "Continue Learning"
+                    : "Start Track"}
                 </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => onViewCourseDetails(activeSlug)}
-                className={`px-4 py-2.5 rounded-lg font-medium text-xs flex items-center space-x-2 transition-all active:scale-95 cursor-pointer border ${
-                  isLight
-                    ? "bg-white hover:bg-slate-50 text-slate-700 border-slate-200 shadow-sm"
-                    : "bg-white/10 hover:bg-white/15 text-neutral-200 border-white/15 backdrop-blur-sm"
-                }`}
+                className={`h-10 px-4 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
               >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Syllabus & Rubrics</span>
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Syllabus</span>
               </button>
 
               {hasCertificate && (
                 <button
+                  type="button"
                   onClick={() => onNavigate("credentials")}
-                  className={`px-4 py-2.5 rounded-lg font-medium text-xs flex items-center space-x-2 transition-all active:scale-95 cursor-pointer border ${
-                    isLight
-                      ? "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 shadow-sm"
-                      : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30 backdrop-blur-sm"
-                  }`}
+                  className={`h-10 px-4 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
                 >
-                  <Award className="w-3.5 h-3.5" />
-                  <span>View Issued Certificate</span>
+                  <Award className={`w-3.5 h-3.5 shrink-0 ${kickerAccent}`} />
+                  <span>Certificate</span>
                 </button>
               )}
             </div>
           </div>
+
+          {/* Seamless Bespoke Python Sculpture Render */}
+          <div className="hidden md:flex items-center justify-center shrink-0 w-44 h-44 lg:w-48 lg:h-48 relative select-none pointer-events-none">
+            <img
+              src={isLight ? "/python-hero-light.jpg" : "/python-hero-dark.jpg"}
+              alt="Python Fundamentals architectural emblem"
+              className="w-full h-full object-contain"
+              style={{
+                maskImage: "radial-gradient(circle, black 58%, transparent 96%)",
+                WebkitMaskImage: "radial-gradient(circle, black 58%, transparent 96%)",
+              }}
+            />
+          </div>
         </section>
 
-        {/* CARD 2: GITHUB-STYLE STREAK COUNTER (4 COLUMNS - TOP RIGHT) */}
+        {/* CARD 2: COMPACT PRACTICE ACTIVITY */}
         <section
-          aria-label="GitHub-Style Streak and Activity Grid"
-          className={`xl:col-span-4 rounded-2xl p-6 sm:p-7 border transition-all duration-300 flex flex-col justify-between ${
-            isLight
-              ? "bg-white border-slate-200/90 text-slate-900 shadow-sm"
-              : "bg-gradient-to-b from-[#111116] to-[#0c0c10] border-white/[0.08] text-white shadow-sm"
-          }`}
+          aria-label="Practice Activity"
+          className={`xl:col-span-4 rounded-2xl p-5 flex flex-col justify-between transition-colors duration-300 ${cardSurface}`}
         >
-          <div>
-            {/* Header: Flame Icon & Realtime Active Badge */}
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center space-x-2.5">
-                <div
-                  className={`p-2 rounded-lg border ${
-                    isLight
-                      ? "bg-amber-50 text-amber-600 border-amber-200"
-                      : "bg-amber-500/10 text-amber-400 border-amber-500/25"
-                  }`}
-                >
-                  <Flame className="w-4 h-4 fill-current" />
-                </div>
-                <div>
-                  <h3 className="font-serif text-base font-normal tracking-tight">
-                    Daily Study Streak
-                  </h3>
-                  <p className={`text-[10px] font-mono ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
-                    Real-time Socratic Activity
-                  </p>
-                </div>
-              </div>
+          {/* Header */}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="font-['Newsreader',Georgia,serif] text-lg font-normal tracking-tight leading-tight">
+                Practice Activity
+              </h3>
+            </div>
 
-              <div
-                className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider ${
-                  currentStreak > 0
-                    ? isLight
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/25"
-                    : isLight
-                    ? "bg-slate-100 text-slate-600 border border-slate-200"
-                    : "bg-white/[0.05] text-neutral-400 border border-white/10"
+            <div className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${mutedText}`}>
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  currentStreak > 0 ? "bg-emerald-500" : isLight ? "bg-slate-400" : "bg-zinc-600"
                 }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    currentStreak > 0 ? "bg-emerald-400 animate-pulse" : "bg-neutral-500"
-                  }`}
-                />
-                <span>{currentStreak > 0 ? "Active" : "Ready"}</span>
+              />
+              <span>{currentStreak > 0 ? "Active" : "Ready"}</span>
+            </div>
+          </div>
+
+          {/* Compact Telemetry Row */}
+          <div className={`grid grid-cols-3 py-2.5 mb-3.5 border-y ${dividerColor}`}>
+            <div className={`pr-2 border-r ${dividerColor}`}>
+              <div className="font-['Newsreader',Georgia,serif] text-xl font-normal tabular-nums leading-none">
+                {currentStreak}
+              </div>
+              <div className={`font-['Inter',sans-serif] text-[10px] mt-1 ${mutedText}`}>
+                Streak
               </div>
             </div>
 
-            {/* Streak Numbers Summary (Live Database Telemetry) */}
-            <div className="grid grid-cols-3 gap-2 py-3 px-3.5 mb-5 rounded-xl border text-center font-mono">
-              <div
-                className={`border-r ${isLight ? "border-slate-200" : "border-white/[0.08]"}`}
-              >
-                <div className="text-xl font-bold text-amber-400">
-                  {currentStreak}
-                </div>
-                <div className={`text-[10px] mt-0.5 ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
-                  Day Streak
-                </div>
+            <div className={`px-3 border-r ${dividerColor}`}>
+              <div className="font-['Newsreader',Georgia,serif] text-xl font-normal tabular-nums leading-none">
+                {longestStreak}
               </div>
-              <div
-                className={`border-r ${isLight ? "border-slate-200" : "border-white/[0.08]"}`}
-              >
-                <div className="text-xl font-bold">
-                  {longestStreak}
-                </div>
-                <div className={`text-[10px] mt-0.5 ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
-                  Best Streak
-                </div>
-              </div>
-              <div>
-                <div className="text-xl font-bold text-emerald-400">
-                  {totalContributions}
-                </div>
-                <div className={`text-[10px] mt-0.5 ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
-                  Activities
-                </div>
+              <div className={`font-['Inter',sans-serif] text-[10px] mt-1 ${mutedText}`}>
+                Best
               </div>
             </div>
 
-            {/* GitHub-style Contribution Heatmap Matrix */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-[10px] font-mono opacity-60">
-                <span>Aug</span>
-                <span>Sep</span>
-                <span>Oct</span>
-                <span>Nov</span>
+            <div className="pl-3">
+              <div className="font-['Newsreader',Georgia,serif] text-xl font-normal tabular-nums leading-none">
+                {totalContributions}
               </div>
-
-              <div className="overflow-x-auto pb-1">
-                <div className="flex items-center gap-1 min-w-full justify-between">
-                  {displayMatrix.map((week, wIdx) => (
-                    <div key={wIdx} className="flex flex-col gap-1">
-                      {week.map((cell, dIdx) => {
-                        let cellBg = "";
-                        if (isLight) {
-                          if (cell.level === 0) cellBg = "bg-slate-100 border border-slate-200/60";
-                          else if (cell.level === 1) cellBg = "bg-emerald-200 border border-emerald-300";
-                          else if (cell.level === 2) cellBg = "bg-emerald-400 border border-emerald-500";
-                          else if (cell.level === 3) cellBg = "bg-emerald-500 border border-emerald-600";
-                          else cellBg = "bg-emerald-600 shadow-[0_0_4px_rgba(16,185,129,0.3)]";
-                        } else {
-                          if (cell.level === 0) cellBg = "bg-white/[0.04] border border-white/[0.04]";
-                          else if (cell.level === 1) cellBg = "bg-emerald-950/80 border border-emerald-800/40";
-                          else if (cell.level === 2) cellBg = "bg-emerald-700/80 border border-emerald-600/50";
-                          else if (cell.level === 3) cellBg = "bg-emerald-500 border border-emerald-400/60";
-                          else cellBg = "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.4)]";
-                        }
-
-                        return (
-                          <div
-                            key={dIdx}
-                            title={
-                              cell.dateStr
-                                ? `${cell.dateStr}: ${
-                                    cell.count > 0 ? `${cell.count} interactions recorded` : "No activity recorded"
-                                  }`
-                                : "No activity recorded"
-                            }
-                            className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-[2px] transition-transform hover:scale-125 cursor-pointer ${cellBg}`}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+              <div className={`font-['Inter',sans-serif] text-[10px] mt-1 ${mutedText}`}>
+                Sessions
               </div>
             </div>
           </div>
 
-          {/* Heatmap Legend */}
-          <div className="flex items-center justify-between pt-4 mt-3 border-t text-[10px] font-mono opacity-60">
-            <span>Last 16 weeks of verified practice</span>
-            <div className="flex items-center space-x-1.5">
+          {/* Crisp Fixed-Size Mini Heatmap (10px x 10px tiles, compact & sharp) */}
+          <div className="flex flex-col items-center">
+            <div className="w-[205px]">
+              <div className={`flex items-center justify-between font-mono text-[9.5px] mb-1.5 ${mutedText}`}>
+                {monthLabels.map((m, idx) => (
+                  <span key={`${m}-${idx}`}>{m}</span>
+                ))}
+              </div>
+
+              <div className="flex items-start gap-[3px]">
+                {displayMatrix.map((week, wIdx) => (
+                  <div key={wIdx} className="flex flex-col gap-[3px]">
+                    {week.map((cell, dIdx) => {
+                      const levelClass = cellPalette[Math.min(4, Math.max(0, cell.level))];
+                      return (
+                        <div
+                          key={dIdx}
+                          title={
+                            cell.dateStr
+                              ? `${cell.dateStr}: ${
+                                  cell.count > 0 ? `${cell.count} interactions` : "No activity"
+                                }`
+                              : "No activity"
+                          }
+                          className={`w-[10px] h-[10px] rounded-[2px] transition-opacity duration-150 hover:opacity-80 ${levelClass}`}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Compact Footer */}
+          <div className={`flex items-center justify-between pt-3 mt-3.5 border-t ${dividerColor} font-['Inter',sans-serif] text-[10.5px] ${mutedText}`}>
+            <span>16-week log</span>
+            <div className="flex items-center gap-1">
               <span>Less</span>
-              <div
-                className={`w-2.5 h-2.5 rounded-[2px] ${
-                  isLight ? "bg-slate-100 border border-slate-200" : "bg-white/[0.04] border border-white/[0.04]"
-                }`}
-              />
-              <div
-                className={`w-2.5 h-2.5 rounded-[2px] ${
-                  isLight ? "bg-emerald-200" : "bg-emerald-950"
-                }`}
-              />
-              <div
-                className={`w-2.5 h-2.5 rounded-[2px] ${
-                  isLight ? "bg-emerald-400" : "bg-emerald-700"
-                }`}
-              />
-              <div
-                className={`w-2.5 h-2.5 rounded-[2px] ${
-                  isLight ? "bg-emerald-500" : "bg-emerald-400"
-                }`}
-              />
+              {cellPalette.slice(0, 4).map((cls, idx) => (
+                <span key={idx} className={`w-2 h-2 rounded-[2px] inline-block ${cls}`} />
+              ))}
               <span>More</span>
             </div>
           </div>
         </section>
       </div>
 
-      {/* ========================================================= */}
-      {/* ROW 2: CONTINUE FROM WHERE YOU LEFT OFF (12 cols)         */}
-      {/* ========================================================= */}
+      {/* ROW 2: COMPACT RESUME / NEXT LESSON BAR */}
       <section
         aria-label="Continue From Where You Left Off"
-        className={`rounded-2xl p-7 md:p-8 border transition-all duration-300 ${
-          isLight
-            ? "bg-white border-slate-200/90 text-slate-900 shadow-sm"
-            : "bg-gradient-to-b from-[#111116] to-[#0c0c10] border-white/[0.08] text-white shadow-sm"
-        }`}
+        className={`rounded-2xl px-6 py-4 sm:px-7 sm:py-5 transition-colors duration-300 ${cardSurface}`}
       >
         {isFullyCertified ? (
-          /* State 1: Completed Track */
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="flex items-start space-x-4">
-              <div
-                className={`p-3.5 rounded-xl border shrink-0 ${
-                  isLight
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                }`}
-              >
-                <CheckCircle2 className="w-6 h-6" />
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-emerald-500 font-medium">
+                Track Completed · {totalChapters} Chapters Cleared
               </div>
-              <div className="space-y-1">
-                <div className="flex items-center space-x-2">
-                  <span className="text-[11px] font-mono uppercase tracking-wider font-semibold text-emerald-400">
-                    Track Completed • Mastered
-                  </span>
-                  <span className="text-neutral-500">•</span>
-                  <span className={`text-[11px] font-mono ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
-                    All 29 Chapters Cleared
-                  </span>
-                </div>
-                <h2 className="font-serif text-2xl font-normal tracking-tight">
-                  Python Fundamentals & Systems Architecture
-                </h2>
-                <p
-                  className={`text-xs max-w-2xl leading-relaxed ${
-                    isLight ? "text-slate-600" : "text-neutral-400"
-                  }`}
-                >
-                  All curriculum modules, conceptual checkpoints, and practical engineering benchmarks
-                  have been cleared. Continue practicing in the Socratic AI Sandbox to explore deeper
-                  edge-case scenarios.
-                </p>
-              </div>
+              <h2 className="font-['Newsreader',Georgia,serif] text-lg sm:text-xl font-normal tracking-tight">
+                Python Fundamentals &amp; Systems Architecture
+              </h2>
+              <p className={`font-['Inter',sans-serif] text-xs max-w-2xl ${bodyText}`}>
+                Continue exploring deeper runtime scenarios and edge-case questions in the Socratic AI Sandbox.
+              </p>
             </div>
 
-            <div className="flex items-center space-x-3 shrink-0">
+            <div className="flex items-center gap-2.5 shrink-0">
               <button
+                type="button"
                 onClick={() => onContinueCourse(activeSlug)}
-                className={`font-semibold text-xs px-5 py-2.5 rounded-lg flex items-center space-x-2 transition-all active:scale-95 cursor-pointer shadow-md ${
-                  isLight
-                    ? "bg-slate-950 hover:bg-slate-800 text-white"
-                    : "bg-white hover:bg-neutral-100 text-slate-950"
-                }`}
+                className={`h-10 px-5 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.99] cursor-pointer whitespace-nowrap ${primaryBtn}`}
               >
-                <span>Launch Socratic Sandbox</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <span>Open Sandbox</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
-
               <button
+                type="button"
                 onClick={() => onViewCourseDetails(activeSlug)}
-                className={`font-medium text-xs px-4 py-2.5 rounded-lg flex items-center space-x-2 transition-all active:scale-95 cursor-pointer border ${
-                  isLight
-                    ? "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                    : "bg-white/[0.05] hover:bg-white/[0.09] text-neutral-300 border-white/[0.1]"
-                }`}
+                className={`h-10 px-4 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-medium text-xs inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
               >
-                <span>Review Syllabus</span>
+                Syllabus
               </button>
             </div>
           </div>
         ) : activeLesson ? (
-          /* State 2: Active Lesson In-Progress */
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="space-y-2 flex-1">
-              <div className="flex items-center space-x-2.5 flex-wrap">
-                <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-emerald-400">
-                  Continue Where You Left Off
-                </span>
-                <span className="text-neutral-500">•</span>
-                <span className={`text-[11px] font-mono font-semibold uppercase tracking-wider ${isLight ? "text-slate-600" : "text-neutral-400"}`}>
-                  {activeLesson.moduleTitle}
-                </span>
-                <span className="text-neutral-500">•</span>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
-                  {activeLesson.status.replace(/_/g, " ")}
-                </span>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1 flex-1 min-w-0">
+              <div className={`font-mono text-[10px] uppercase tracking-[0.18em] font-medium ${kickerAccent}`}>
+                In Progress · {activeLesson.moduleTitle}
               </div>
-
-              <h2 className="font-serif text-2xl font-normal tracking-tight">
+              <h2 className="font-['Newsreader',Georgia,serif] text-lg sm:text-xl font-normal tracking-tight">
                 Chapter {activeLesson.chapterOrder}: {activeLesson.chapterTitle}
               </h2>
-
-              <p className={`text-xs max-w-xl ${isLight ? "text-slate-600" : "text-neutral-400"}`}>
-                Pick up immediately in your interactive Socratic dialogue. Explore technical mechanics,
-                trace heap references, and clear this checkpoint.
-              </p>
-
-              <div className="flex items-center space-x-3 pt-2 max-w-sm">
+              <div className="flex items-center gap-3 pt-1 max-w-sm">
                 <div
-                  className={`w-44 rounded-full h-1.5 overflow-hidden ${
-                    isLight ? "bg-slate-200" : "bg-white/10"
+                  className={`flex-1 h-1.5 rounded-full overflow-hidden ${
+                    isLight ? "bg-slate-200/75" : "bg-white/[0.07]"
                   }`}
                 >
                   <div
-                    className="bg-emerald-400 h-full rounded-full transition-all duration-500"
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      isLight ? "bg-emerald-600" : "bg-emerald-400"
+                    }`}
                     style={{ width: `${activeLesson.chapterPct}%` }}
                   />
                 </div>
-                <span className="text-[11px] font-mono text-neutral-400">
-                  {activeLesson.sectionsDone}/{activeLesson.sectionsTotal} sections ({activeLesson.chapterPct}%)
+                <span className={`font-mono text-[11px] tabular-nums ${mutedText}`}>
+                  {activeLesson.sectionsDone}/{activeLesson.sectionsTotal} sections
                 </span>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={() => onContinueCourse(activeSlug)}
-              className={`font-semibold text-xs px-6 py-3 rounded-lg flex items-center space-x-2.5 transition-all active:scale-95 cursor-pointer shrink-0 shadow-md ${
-                isLight
-                  ? "bg-slate-950 hover:bg-slate-800 text-white"
-                  : "bg-white hover:bg-neutral-100 text-slate-950"
-              }`}
+              className={`h-10 px-5 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.99] cursor-pointer shrink-0 whitespace-nowrap ${primaryBtn}`}
             >
               <span>Resume Lesson</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
         ) : (
-          /* State 3: Not Yet Enrolled */
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-            <div>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-semibold mb-1 block">
-                Next Up In Curriculum
-              </span>
-              <h2 className="font-serif text-2xl font-normal tracking-tight">
-                Module 01: Python Foundations
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className={`font-mono text-[10px] uppercase tracking-[0.18em] font-medium ${kickerAccent}`}>
+                Up Next · Module 01
+              </div>
+              <h2 className="font-['Newsreader',Georgia,serif] text-lg sm:text-xl font-normal tracking-tight">
+                Python Execution Model, REPL, Scripts &amp; Indentation
               </h2>
-              <p className={`text-xs mt-1 max-w-xl ${isLight ? "text-slate-600" : "text-neutral-400"}`}>
-                Begin with Chapter 1: Python Execution Model, REPL, Scripts & Indentation. Start building intuition from first principles.
+              <p className={`font-['Inter',sans-serif] text-xs max-w-xl ${bodyText}`}>
+                Begin building first-principles intuition through interactive dialogue and guided exercises.
               </p>
             </div>
             <button
+              type="button"
               onClick={() => onViewCourseDetails(activeSlug)}
-              className={`font-semibold text-xs px-5 py-2.5 rounded-lg flex items-center space-x-2 transition-all active:scale-95 cursor-pointer shrink-0 shadow-md ${
-                isLight
-                  ? "bg-slate-950 hover:bg-slate-800 text-white"
-                  : "bg-white hover:bg-neutral-100 text-slate-950"
-              }`}
+              className={`h-10 px-5 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.99] cursor-pointer shrink-0 whitespace-nowrap ${primaryBtn}`}
             >
               <span>Start Module 01</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
         )}
