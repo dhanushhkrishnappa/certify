@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from "react";
-import { ArrowLeft, Mail, Lock, User as UserIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Mail, Lock, User as UserIcon } from "lucide-react";
 import { api } from "../services/api.js";
 import type { User } from "../types/index.js";
 import Silk from "./landing/Silk.js";
 import CodeSlots from "./common/CodeSlots.js";
-import { authClient } from "../lib/authClient.js";
+
+const INPUT_CLASS =
+  "h-10 w-full min-w-0 rounded-xl border border-white/[0.1] bg-black/50 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-all outline-none focus:border-[#CEA4F2]/60 focus:ring-2 focus:ring-[#CEA4F2]/15 text-[#FEF5E5] placeholder-[#6B6B76]";
+
+const PRIMARY_CTA_CLASS =
+  "group relative inline-flex w-full h-10 items-center justify-center gap-2 rounded-xl border border-[#CEA4F2]/35 bg-gradient-to-b from-[#2A213C] via-[#1D172B] to-[#151120] px-4 text-[13px] font-semibold tracking-[0.01em] text-[#FEF5E5] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_10px_28px_-8px_rgba(168,125,220,0.4)] transition-all duration-200 hover:border-[#CEA4F2]/60 hover:from-[#332849] hover:via-[#241C36] hover:to-[#191426] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_32px_-6px_rgba(206,164,242,0.42)] active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
 
 // Clean Professional Vector Icons
 const EmailIcon = () => (
@@ -15,12 +20,33 @@ const EmailIcon = () => (
 );
 
 const GoogleIcon = () => (
-  <svg className="size-4 shrink-0" viewBox="0 0 24 24">
+  <svg className="size-4 shrink-0 grayscale opacity-75" viewBox="0 0 24 24">
     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.9c2.28-2.1 3.6-5.2 3.6-9.15z" />
     <path fill="#34A853" d="M12 24c3.24 0 5.96-1.08 7.95-2.91l-3.9-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.33 24 12 24z" />
     <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.24C.45 8.15 0 9.99 0 12s.45 3.85 1.24 5.42l4.04-3.15z" />
     <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.24 6.58l4.04 3.15c.95-2.83 3.6-4.98 6.72-4.98z" />
   </svg>
+);
+
+const GoogleAuthButton: React.FC<{ label: string }> = ({ label }) => (
+  <div className="relative group w-full cursor-not-allowed">
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#16161B] px-2.5 py-1 text-[11px] font-medium text-neutral-200 shadow-lg opacity-0 translate-y-1 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0 z-20"
+    >
+      This feature will be developed soon.
+    </div>
+    <button
+      type="button"
+      disabled
+      aria-disabled="true"
+      title="This feature will be developed soon."
+      className="inline-flex w-full h-10 items-center justify-center gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 text-xs font-medium text-neutral-400 opacity-60 pointer-events-none select-none"
+    >
+      <GoogleIcon />
+      <span>{label}</span>
+    </button>
+  </div>
 );
 
 interface AuthViewProps {
@@ -110,6 +136,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
   // App & session state
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // OTP Resend cooldown timer
   useEffect(() => {
@@ -160,25 +188,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
       onLoginSuccess(enrichedUser, data.token);
     } catch (err: any) {
       setErrorMessage(err.message || "Invalid email or password.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // ─── Social Sign In (Google Only) ──────────────────────────────────────────
-  const handleGoogleSignIn = async () => {
-    setIsLoading(true);
-    setErrorMessage("");
-    localStorage.removeItem("certify_token");
-    localStorage.removeItem("certify_user");
-    localStorage.removeItem("certify_enrolled_courses");
-    try {
-      await authClient.signIn.social({
-        provider: "google",
-        callbackURL: window.location.origin,
-      });
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Google sign-in is currently unavailable. Please sign in with email.");
     } finally {
       setIsLoading(false);
     }
@@ -448,7 +457,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         {/* Elevated Dark Glass Card */}
         <div
           data-slot="card"
-          className="flex w-full flex-col gap-3 rounded-2xl border border-white/[0.08] bg-[#0c0c10]/95 backdrop-blur-2xl p-4 sm:p-5 lg:p-6 text-[#FEF5E5] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.04)] relative overflow-hidden"
+          className="flex w-full flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#0B0B0E]/95 backdrop-blur-2xl p-5 sm:p-6 text-[#FEF5E5] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.05)] relative overflow-hidden"
         >
           {/* Ambient Glow */}
           <div
@@ -478,12 +487,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
                   <div className="relative z-10">
                     <form onSubmit={handleForgotPasswordSubmit} className="flex flex-col gap-3">
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="forgot-email">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="forgot-email">
                           Account Email
                         </label>
                         <div className="relative">
-                          <Mail className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <Mail className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
                             type="email"
                             id="forgot-email"
@@ -492,7 +501,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             placeholder="learner@certify.edu"
                             required
                             autoFocus
-                            className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
+                            className={INPUT_CLASS}
                           />
                         </div>
                       </div>
@@ -506,9 +515,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       <button
                         type="submit"
                         disabled={isLoading}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-md text-xs font-semibold bg-white hover:bg-neutral-100 text-[#0A0A0C] h-9 px-4 cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-50 mt-1"
+                        className={`${PRIMARY_CTA_CLASS} mt-1`}
                       >
-                        {isLoading ? "Dispatching code..." : "Send Verification Code →"}
+                        <span>{isLoading ? "Dispatching code..." : "Send Verification Code"}</span>
+                        {!isLoading && <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />}
                       </button>
 
                       <div className="text-center pt-1">
@@ -593,9 +603,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       type="button"
                       onClick={() => handleVerifyResetOtp()}
                       disabled={isLoading || resetOtpCode.length < 6}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-md text-xs font-semibold bg-white hover:bg-neutral-100 text-[#0A0A0C] h-9 px-4 cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-50 mt-1"
+                      className={`${PRIMARY_CTA_CLASS} mt-1`}
                     >
-                      {isLoading ? "Verifying..." : "Verify Code →"}
+                      <span>{isLoading ? "Verifying..." : "Verify Code"}</span>
+                      {!isLoading && <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />}
                     </button>
 
                     {/* Resend & Change Email Row */}
@@ -662,12 +673,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <div className="relative z-10">
                     <form onSubmit={handleResetPasswordSubmit} className="flex flex-col gap-3">
                       {/* New Password */}
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="reset-new-password">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="reset-new-password">
                           New Password
                         </label>
                         <div className="relative">
-                          <Lock className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <Lock className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
                             type="password"
                             id="reset-new-password"
@@ -676,18 +687,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             placeholder="At least 6 characters"
                             required
                             autoFocus
-                            className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
+                            className={INPUT_CLASS}
                           />
                         </div>
                       </div>
 
                       {/* Confirm New Password */}
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="reset-confirm-password">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="reset-confirm-password">
                           Confirm New Password
                         </label>
                         <div className="relative">
-                          <Lock className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <Lock className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
                             type="password"
                             id="reset-confirm-password"
@@ -695,10 +706,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             onChange={(e) => setResetConfirmPassword(e.target.value)}
                             placeholder="Re-enter new password"
                             required
-                            className={`h-9 w-full min-w-0 rounded-md border bg-black/40 pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none text-[#FEF5E5] placeholder-[#71717A] ${
+                            className={`h-10 w-full min-w-0 rounded-xl border bg-black/50 pl-9 pr-3 py-1 text-xs shadow-xs transition-all outline-none text-[#FEF5E5] placeholder-[#6B6B76] ${
                               resetConfirmPassword && resetConfirmPassword !== resetNewPassword
-                                ? "border-rose-500/70 focus:ring-rose-500/30"
-                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40"
+                                ? "border-rose-500/70 focus:ring-2 focus:ring-rose-500/25"
+                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-[#CEA4F2]/60 focus:ring-2 focus:ring-[#CEA4F2]/15"
                             }`}
                           />
                         </div>
@@ -719,9 +730,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       <button
                         type="submit"
                         disabled={isLoading}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-md text-xs font-semibold bg-white hover:bg-neutral-100 text-[#0A0A0C] h-9 px-4 cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-50 mt-1"
+                        className={`${PRIMARY_CTA_CLASS} mt-1`}
                       >
-                        {isLoading ? "Updating password..." : "Reset Password & Return to Sign In"}
+                        <span>{isLoading ? "Updating password..." : "Reset Password & Return to Sign In"}</span>
                       </button>
 
                       <div className="text-center pt-1">
@@ -756,76 +767,69 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
               {/* Form Content */}
               <div className="relative z-10">
-                <form onSubmit={handleSignIn} className="flex flex-col gap-3">
-                  {/* Google Login Only (Apple ID Removed) */}
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignIn}
-                    disabled={isLoading}
-                    className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] hover:border-white/[0.22] px-4 py-2.5 text-xs font-semibold text-[#FEF5E5] transition-all cursor-pointer shadow-sm active:scale-[0.99] disabled:opacity-50"
-                  >
-                    <GoogleIcon />
-                    <span>Continue with Google</span>
-                  </button>
+                <form onSubmit={handleSignIn} className="flex flex-col gap-3.5">
+                  <GoogleAuthButton label="Continue with Google" />
 
-                  <div className="flex items-center gap-2 my-1">
+                  <div className="flex items-center gap-2.5 my-0.5">
                     <div className="h-px flex-1 bg-white/[0.08]" />
-                    <span className="text-[11px] text-[#71717A] uppercase tracking-wider">or continue with email</span>
+                    <span className="text-[10px] font-medium text-[#71717A] uppercase tracking-[0.14em]">
+                      or continue with email
+                    </span>
                     <div className="h-px flex-1 bg-white/[0.08]" />
                   </div>
 
-                  <div className="flex flex-col gap-1 text-left">
-                    <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="signin-email">
+                  <div className="flex flex-col gap-1.5 text-left">
+                    <label className="text-xs font-medium text-neutral-200" htmlFor="signin-email">
                       Email address
                     </label>
-                    <input
-                      type="email"
-                      id="signin-email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="learner@certify.edu"
-                      required
-                      className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] px-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
-                    />
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
+                      <input
+                        type="email"
+                        id="signin-email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="learner@certify.edu"
+                        required
+                        className={INPUT_CLASS}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-1 text-left">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="signin-password">
-                        Password
-                      </label>
+                  <div className="flex flex-col gap-1.5 text-left">
+                    <label className="text-xs font-medium text-neutral-200" htmlFor="signin-password">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        id="signin-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        required
+                        className={`${INPUT_CLASS} pr-9`}
+                      />
                       <button
                         type="button"
-                        onClick={() => {
-                          setIsForgotPassword(true);
-                          setForgotStep(1);
-                          setErrorMessage("");
-                          setResetSuccessMessage("");
-                        }}
-                        className="text-[11px] text-[#A1A1AA] hover:text-[#CEA4F2] cursor-pointer transition-colors"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute right-3 top-3 text-[#71717A] hover:text-neutral-200 transition-colors cursor-pointer"
                       >
-                        Forgot password?
+                        {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                       </button>
                     </div>
-                    <input
-                      type="password"
-                      id="signin-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      required
-                      className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] px-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
-                    />
                   </div>
 
                   {resetSuccessMessage && (
-                    <p className="text-xs text-emerald-400 font-medium bg-emerald-500/10 border border-emerald-500/20 py-2 px-3 rounded-md text-left">
+                    <p className="text-xs text-emerald-400 font-medium bg-emerald-500/10 border border-emerald-500/20 py-2 px-3 rounded-xl text-left">
                       {resetSuccessMessage}
                     </p>
                   )}
 
                   {errorMessage && (
-                    <p className="text-xs text-red-400 font-medium bg-red-500/10 border border-red-500/20 py-2 px-3 rounded-md">
+                    <p className="text-xs text-red-400 font-medium bg-red-500/10 border border-red-500/20 py-2 px-3 rounded-xl text-left">
                       {errorMessage}
                     </p>
                   )}
@@ -833,25 +837,42 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <button
                     type="submit"
                     disabled={isLoading}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-md text-xs font-semibold bg-white hover:bg-neutral-100 text-[#0A0A0C] h-9 px-4 cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-50 mt-1"
+                    className={`${PRIMARY_CTA_CLASS} mt-1`}
                   >
-                    {isLoading ? "Signing in..." : "Sign In to Workspace"}
+                    <span>{isLoading ? "Signing in..." : "Sign In"}</span>
+                    {!isLoading && (
+                      <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />
+                    )}
                   </button>
 
-                  <p className="text-xs text-[#A1A1AA] text-center pt-1">
-                    Don't have an account?{" "}
+                  <div className="flex flex-col items-center gap-1.5 pt-1.5">
+                    <p className="text-xs text-[#A1A1AA] text-center">
+                      Don&apos;t have an account?{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsSignUp(true);
+                          setSignUpStep(1);
+                          setErrorMessage("");
+                        }}
+                        className="underline underline-offset-4 hover:text-[#FEF5E5] cursor-pointer text-[#CEA4F2] font-semibold transition-colors"
+                      >
+                        Sign Up
+                      </button>
+                    </p>
                     <button
                       type="button"
                       onClick={() => {
-                        setIsSignUp(true);
-                        setSignUpStep(1);
+                        setIsForgotPassword(true);
+                        setForgotStep(1);
                         setErrorMessage("");
+                        setResetSuccessMessage("");
                       }}
-                      className="underline underline-offset-4 hover:text-[#FEF5E5] cursor-pointer text-[#CEA4F2] font-semibold"
+                      className="text-[11px] text-[#8E8E98] hover:text-[#FEF5E5] cursor-pointer transition-colors"
                     >
-                      Sign Up
+                      Forgot password?
                     </button>
-                  </p>
+                  </div>
                 </form>
               </div>
             </>
@@ -867,37 +888,30 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     <h1 className="font-semibold text-lg sm:text-xl text-[#FEF5E5] tracking-tight">
                       Create an account
                     </h1>
-                    <p className="text-xs text-[#A1A1AA] leading-snug">
+                    <p className="text-xs sm:text-[13px] text-[#A1A1AA] leading-snug">
                       Enter your details to register your workspace.
                     </p>
                   </div>
 
                   <div className="relative z-10">
-                    <form onSubmit={handleStep1Submit} className="flex flex-col gap-3">
-                      {/* Google Sign Up Button — exactly fit into middle */}
-                      <button
-                        type="button"
-                        onClick={handleGoogleSignIn}
-                        disabled={isLoading}
-                        className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] hover:border-white/[0.22] px-4 py-2.5 text-xs font-semibold text-[#FEF5E5] transition-all cursor-pointer shadow-sm active:scale-[0.99] disabled:opacity-50"
-                      >
-                        <GoogleIcon />
-                        <span>Sign up with Google</span>
-                      </button>
+                    <form onSubmit={handleStep1Submit} className="flex flex-col gap-3.5">
+                      <GoogleAuthButton label="Sign up with Google" />
 
-                      <div className="flex items-center gap-2 my-0.5">
+                      <div className="flex items-center gap-2.5 my-0.5">
                         <div className="h-px flex-1 bg-white/[0.08]" />
-                        <span className="text-[11px] text-[#71717A] uppercase tracking-wider">or register with email</span>
+                        <span className="text-[10px] font-medium text-[#71717A] uppercase tracking-[0.14em]">
+                          or register with email
+                        </span>
                         <div className="h-px flex-1 bg-white/[0.08]" />
                       </div>
 
                       {/* Full Name */}
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="signup-name">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="signup-name">
                           Full Name
                         </label>
                         <div className="relative">
-                          <UserIcon className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <UserIcon className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
                             type="text"
                             id="signup-name"
@@ -905,18 +919,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             onChange={(e) => setFullName(e.target.value)}
                             placeholder="Alex Chen"
                             required
-                            className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
+                            className={INPUT_CLASS}
                           />
                         </div>
                       </div>
 
                       {/* Email Address */}
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="signup-email">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="signup-email">
                           Email address
                         </label>
                         <div className="relative">
-                          <Mail className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <Mail className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
                             type="email"
                             id="signup-email"
@@ -924,55 +938,71 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="learner@certify.edu"
                             required
-                            className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
+                            className={INPUT_CLASS}
                           />
                         </div>
                       </div>
 
                       {/* Password */}
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="signup-password">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="signup-password">
                           Password
                         </label>
                         <div className="relative">
-                          <Lock className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <Lock className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
-                            type="password"
+                            type={showPassword ? "text" : "password"}
                             id="signup-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="At least 6 characters"
                             required
-                            className="h-9 w-full min-w-0 rounded-md border border-white/[0.1] bg-black/40 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40 text-[#FEF5E5] placeholder-[#71717A]"
+                            className={`${INPUT_CLASS} pr-9`}
                           />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            aria-label={showPassword ? "Hide password" : "Show password"}
+                            className="absolute right-3 top-3 text-[#71717A] hover:text-neutral-200 transition-colors cursor-pointer"
+                          >
+                            {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                          </button>
                         </div>
                       </div>
 
                       {/* Confirm Password */}
-                      <div className="flex flex-col gap-1 text-left">
-                        <label className="text-xs font-medium text-[#FEF5E5]" htmlFor="signup-confirm">
+                      <div className="flex flex-col gap-1.5 text-left">
+                        <label className="text-xs font-medium text-neutral-200" htmlFor="signup-confirm">
                           Confirm Password
                         </label>
                         <div className="relative">
-                          <Lock className="absolute left-3 top-2.5 size-3.5 text-[#71717A]" />
+                          <Lock className="absolute left-3 top-3 size-3.5 text-[#71717A]" />
                           <input
-                            type="password"
+                            type={showConfirmPassword ? "text" : "password"}
                             id="signup-confirm"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             placeholder="Re-enter password"
                             required
-                            className={`h-9 w-full min-w-0 rounded-md border bg-black/40 pl-9 pr-3 py-1 text-xs shadow-xs transition-colors outline-none text-[#FEF5E5] placeholder-[#71717A] ${
+                            className={`h-10 w-full min-w-0 rounded-xl border bg-black/50 pl-9 pr-9 py-1 text-xs shadow-xs transition-all outline-none text-[#FEF5E5] placeholder-[#6B6B76] ${
                               confirmPassword && confirmPassword !== password
-                                ? "border-rose-500/70 focus:ring-rose-500/30"
-                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-[#CEA4F2]/70 focus:ring-1 focus:ring-[#CEA4F2]/40"
+                                ? "border-rose-500/70 focus:ring-2 focus:ring-rose-500/25"
+                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-[#CEA4F2]/60 focus:ring-2 focus:ring-[#CEA4F2]/15"
                             }`}
                           />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmPassword((prev) => !prev)}
+                            aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                            className="absolute right-3 top-3 text-[#71717A] hover:text-neutral-200 transition-colors cursor-pointer"
+                          >
+                            {showConfirmPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                          </button>
                         </div>
                       </div>
 
                       {errorMessage && (
-                        <p className="text-xs text-red-400 font-medium bg-red-500/10 border border-red-500/20 py-2 px-3 rounded-md text-left">
+                        <p className="text-xs text-red-400 font-medium bg-red-500/10 border border-red-500/20 py-2 px-3 rounded-xl text-left">
                           {errorMessage}
                         </p>
                       )}
@@ -980,24 +1010,42 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       <button
                         type="submit"
                         disabled={isLoading}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-md text-xs font-semibold bg-white hover:bg-neutral-100 text-[#0A0A0C] h-9 px-4 cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-50 mt-1"
+                        className={`${PRIMARY_CTA_CLASS} mt-1`}
                       >
-                        {isLoading ? "Dispatching code..." : "Create Account →"}
+                        <span>{isLoading ? "Creating account..." : "Create Account"}</span>
+                        {!isLoading && (
+                          <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />
+                        )}
                       </button>
 
-                      <p className="text-xs text-[#A1A1AA] text-center pt-1">
-                        Already have an account?{" "}
+                      <div className="flex flex-col items-center gap-1.5 pt-1.5">
+                        <p className="text-xs text-[#A1A1AA] text-center">
+                          Already have an account?{" "}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSignUp(false);
+                              setErrorMessage("");
+                            }}
+                            className="underline underline-offset-4 hover:text-[#FEF5E5] cursor-pointer text-[#CEA4F2] font-semibold transition-colors"
+                          >
+                            Sign In
+                          </button>
+                        </p>
                         <button
                           type="button"
                           onClick={() => {
                             setIsSignUp(false);
+                            setIsForgotPassword(true);
+                            setForgotStep(1);
                             setErrorMessage("");
+                            setResetSuccessMessage("");
                           }}
-                          className="underline underline-offset-4 hover:text-[#FEF5E5] cursor-pointer text-[#CEA4F2] font-semibold"
+                          className="text-[11px] text-[#8E8E98] hover:text-[#FEF5E5] cursor-pointer transition-colors"
                         >
-                          Sign In
+                          Forgot password?
                         </button>
-                      </p>
+                      </div>
                     </form>
                   </div>
                 </>
@@ -1067,9 +1115,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       type="button"
                       onClick={() => handleVerifyOtp()}
                       disabled={isLoading || otpDigits.join("").length < 6}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-md text-xs font-semibold bg-white hover:bg-neutral-100 text-[#0A0A0C] h-9 px-4 cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-50 mt-1"
+                      className={`${PRIMARY_CTA_CLASS} mt-1`}
                     >
-                      {isLoading ? "Verifying..." : "Verify & Enter Workspace →"}
+                      <span>{isLoading ? "Verifying..." : "Verify & Enter Workspace"}</span>
+                      {!isLoading && (
+                        <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />
+                      )}
                     </button>
 
                     {/* Resend & Change Email Row */}
