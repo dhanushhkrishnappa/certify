@@ -8,7 +8,6 @@ import { ManifestoSection } from "./landing/ManifestoSection.js";
 import { ProofBentoSection } from "./landing/ProofBentoSection.js";
 import { DraggableCurriculumCarousel } from "./landing/DraggableCurriculumCarousel.js";
 import { AnimatedStatsSection } from "./landing/AnimatedStatsSection.js";
-import { TestimonialsSection } from "./landing/TestimonialsSection.js";
 import { FaqSection } from "./landing/FaqSection.js";
 import { LandingFooter } from "./landing/LandingFooter.js";
 
@@ -85,10 +84,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         {/* 5. Animated Product Dimensions & Statistics */}
         <AnimatedStatsSection />
 
-        {/* 6. Candidate Experience Reports / Testimonials */}
-        <TestimonialsSection />
-
-        {/* 7. Accessible FAQ Accordion */}
+        {/* 6. Accessible FAQ Accordion */}
         <FaqSection />
       </main>
 
