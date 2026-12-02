@@ -131,7 +131,6 @@ export const AccordionGallery: React.FC<AccordionGalleryProps> = ({
   trigger = "hover",
   showLabels = true,
   showCount = true,
-  ctaLabel = "Explore",
   autoPlay = true,
   autoPlayInterval = 5200,
   shade = 0.84,
@@ -290,7 +289,6 @@ export const AccordionGallery: React.FC<AccordionGalleryProps> = ({
         const isActive = idx === active;
         const numberStr = item.number || padTwo(idx + 1);
         const totalStr = padTwo(count);
-        const hasLink = isActive && Boolean(item.link);
         const statement = item.quote || item.sublabel || "";
 
         const staggeredReveal = (step: number, offsetY = 14): React.CSSProperties => ({
@@ -349,81 +347,6 @@ export const AccordionGallery: React.FC<AccordionGalleryProps> = ({
                 opacity: isActive ? 1 : 0.78,
               }}
             />
-
-            {/* Top-Right Morphing Pill (+ <-> Explore ↗) */}
-            <a
-              href={hasLink ? item.link : undefined}
-              tabIndex={hasLink ? 0 : -1}
-              aria-hidden={!hasLink}
-              aria-label={hasLink ? `${ctaLabel} — ${item.label || ""}` : undefined}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!hasLink) {
-                  e.preventDefault();
-                  activateCard(idx);
-                }
-              }}
-              onKeyDown={(e) => e.stopPropagation()}
-              className="ea-pill"
-              style={{
-                padding: isActive ? "0 4px 0 14px" : "4px",
-                cursor: hasLink ? "pointer" : "inherit",
-              }}
-            >
-              <span
-                className="ea-pill__label"
-                style={{
-                  maxWidth: isActive ? 140 : 0,
-                  marginRight: isActive ? 10 : 0,
-                  opacity: isActive ? 1 : 0,
-                }}
-              >
-                {ctaLabel}
-              </span>
-
-              <span
-                className="ea-knob"
-                style={{
-                  background: isActive ? accentColor : "transparent",
-                  color: isActive ? "#0B0B0E" : textColor,
-                }}
-              >
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <g
-                    style={{
-                      transformOrigin: "12px 12px",
-                      transform: isActive ? "rotate(-45deg)" : "none",
-                      transition: `transform ${speed * 0.6}s ${curve}`,
-                    }}
-                  >
-                    <path
-                      d="M12 7v10"
-                      style={{
-                        opacity: isActive ? 0 : 1,
-                        transition: `opacity ${speed * 0.3}s ease`,
-                      }}
-                    />
-                    <path d="M7 12h10" />
-                    <path
-                      d="M13.5 8.5L17 12l-3.5 3.5"
-                      style={{
-                        opacity: isActive ? 1 : 0,
-                        transition: `opacity ${speed * 0.3}s ease ${isActive ? speed * 0.25 : 0}s`,
-                      }}
-                    />
-                  </g>
-                </svg>
-              </span>
-            </a>
 
             {/* Collapsed Strip Chrome: Top-Left Number & Bottom-Left Title */}
             {showCount && (

@@ -66,7 +66,6 @@ export const ProofBentoSection: React.FC = () => {
             textColor="#FEF5E5"
             showLabels={true}
             showCount={true}
-            ctaLabel="Explore"
             autoPlay={true}
             autoPlayInterval={5200}
           />
