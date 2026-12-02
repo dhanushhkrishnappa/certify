@@ -56,21 +56,19 @@ export const ProofBentoSection: React.FC = () => {
           <AccordionGallery
             items={CERTIFY_PILLARS}
             defaultIndex={0}
-            expandRatio={0.52}
+            stretch={4.2}
             trigger="hover"
-            height={480}
+            height={460}
             gap={10}
-            radius={16}
-            tilt={8}
-            parallax={0.5}
-            duration={0.6}
-            ease="power3.out"
-            stagger={0.06}
+            radius={18}
+            duration={0.65}
             accentColor="#E6CAA4"
-            overlayColor="#000000"
             textColor="#FEF5E5"
-            grayscale={false}
             showLabels={true}
+            showCount={true}
+            ctaLabel="Explore"
+            autoPlay={true}
+            autoPlayInterval={5200}
           />
         </div>
       </div>

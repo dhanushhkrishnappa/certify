@@ -1,5 +1,4 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
-import { gsap } from "gsap";
 import "./AccordionGallery.css";
 
 export interface AccordionGalleryItem {
@@ -8,6 +7,7 @@ export interface AccordionGalleryItem {
   fallbackImage?: string;
   label?: string;
   sublabel?: string;
+  quote?: string;
   number?: string;
   link?: string;
   alt?: string;
@@ -22,16 +22,17 @@ export interface AccordionGalleryProps {
   height?: number;
   gap?: number;
   radius?: number;
+  stretch?: number;
   expandRatio?: number;
-  orientation?: "horizontal" | "vertical";
+  orientation?: "auto" | "horizontal" | "vertical";
   duration?: number;
-  ease?: string;
-  parallax?: number;
-  tilt?: number;
-  stagger?: number;
   trigger?: "hover" | "click";
   showLabels?: boolean;
-  grayscale?: boolean;
+  showCount?: boolean;
+  ctaLabel?: string;
+  autoPlay?: boolean;
+  autoPlayInterval?: number;
+  shade?: number;
   className?: string;
 }
 
@@ -42,7 +43,10 @@ export const CERTIFY_PILLARS: AccordionGalleryItem[] = [
     image: "/pillars/pillar-01-ai-guided.webp",
     fallbackImage: "/pillars/pillar-01-ai-guided.jpg",
     label: "AI-Guided Learning",
-    sublabel: "Learn through an AI tutor that adapts to you.",
+    sublabel: "Socratic Inquiry · Adaptive Dialogue",
+    quote:
+      "Instead of feeding static answers, the AI tutor probes your reasoning, introduces edge cases, and challenges every decision.",
+    link: "#courses",
     alt: "AI-Guided Learning with interactive Socratic dialogue",
   },
   {
@@ -51,7 +55,10 @@ export const CERTIFY_PILLARS: AccordionGalleryItem[] = [
     image: "/pillars/pillar-02-adaptive.webp",
     fallbackImage: "/pillars/pillar-02-adaptive.jpg",
     label: "Adaptive Progress",
-    sublabel: "Your learning path evolves with your understanding.",
+    sublabel: "Bayesian Tracing · Concept Mastery",
+    quote:
+      "Your learning path adapts continuously around what you have mastered—routing practice straight to conceptual gaps.",
+    link: "#courses",
     alt: "Adaptive Progress evolving dynamically with concept mastery",
   },
   {
@@ -60,7 +67,10 @@ export const CERTIFY_PILLARS: AccordionGalleryItem[] = [
     image: "/pillars/pillar-03-chapter-assessment.webp",
     fallbackImage: "/pillars/pillar-03-chapter-assessment.jpg",
     label: "Chapter Assessment",
-    sublabel: "Check understanding before moving forward.",
+    sublabel: "Rubric Checks · Milestone Verification",
+    quote:
+      "Every milestone is evaluated against structured engineering criteria before advancing, turning passive study into proof.",
+    link: "#courses",
     alt: "Chapter Assessment measuring understanding through interactive checks",
   },
   {
@@ -69,7 +79,10 @@ export const CERTIFY_PILLARS: AccordionGalleryItem[] = [
     image: "/pillars/pillar-04-practical-demo.webp",
     fallbackImage: "/pillars/pillar-04-practical-demo.jpg",
     label: "Practical Demonstration",
-    sublabel: "Apply what you've learned in practice.",
+    sublabel: "Isolated Sandboxes · Live Execution",
+    quote:
+      "Write, trace, and defend real code inside isolated execution runtimes evaluated against predefined test suites.",
+    link: "#courses",
     alt: "Practical Demonstration applying skills in hands-on tasks",
   },
   {
@@ -78,7 +91,10 @@ export const CERTIFY_PILLARS: AccordionGalleryItem[] = [
     image: "/pillars/pillar-05-evidence-trail.webp",
     fallbackImage: "/pillars/pillar-05-evidence-trail.jpg",
     label: "Evidence Trail",
-    sublabel: "Learning and assessment build evidence over time.",
+    sublabel: "Assessment Record · Auditable Proof",
+    quote:
+      "Code submissions, oral defense transcripts, and milestone results compile automatically into one coherent evidence trail.",
+    link: "#courses",
     alt: "Evidence Trail compiling an authentic record of learning",
   },
   {
@@ -87,380 +103,437 @@ export const CERTIFY_PILLARS: AccordionGalleryItem[] = [
     image: "/pillars/pillar-06-verified-credential.webp",
     fallbackImage: "/pillars/pillar-06-verified-credential.jpg",
     label: "Verified Credential",
-    sublabel: "Earn a credential backed by your learning evidence.",
+    sublabel: "Digital Signature · Employer-Ready",
+    quote:
+      "Earn a tamper-evident credential tied directly to your verified assessment evidence and unique verification ID.",
+    link: "#courses",
     alt: "Verified Credential determined from accumulated proof",
   },
 ];
 
+const clampIndex = (index: number, length: number) =>
+  length <= 0 ? 0 : Math.min(Math.max(index, 0), length - 1);
+
+const padTwo = (value: number) => String(value).padStart(2, "0");
+
 export const AccordionGallery: React.FC<AccordionGalleryProps> = ({
   items = CERTIFY_PILLARS,
   defaultIndex = 0,
-  accentColor = "#FFFFFF",
-  overlayColor = "#000000",
-  textColor = "#FFFFFF",
-  height = 480,
+  accentColor = "#E6CAA4",
+  textColor = "#FEF5E5",
+  height = 460,
   gap = 10,
-  radius = 16,
-  expandRatio = 0.52,
-  orientation = "horizontal",
-  duration = 0.6,
-  ease = "power3.out",
-  parallax = 0.5,
-  tilt = 8,
-  stagger = 0.06,
+  radius = 18,
+  stretch,
+  expandRatio = 0.48,
+  orientation = "auto",
+  duration = 0.65,
   trigger = "hover",
   showLabels = true,
-  grayscale = false,
+  showCount = true,
+  ctaLabel = "Explore",
+  autoPlay = true,
+  autoPlayInterval = 5200,
+  shade = 0.84,
   className = "",
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
-  const panelRefs = useRef<(HTMLElement | null)[]>([]);
-  const mediaRefs = useRef<(HTMLElement | null)[]>([]);
-  const barRefs = useRef<(HTMLElement | null)[]>([]);
-  const textRefs = useRef<(HTMLElement | null)[]>([]);
-  const subtextRefs = useRef<(HTMLElement | null)[]>([]);
-  const tlRef = useRef<gsap.core.Timeline | null>(null);
-  const firstRunRef = useRef(true);
-  const mediaSizeRef = useRef(320);
-
-  const vertical = orientation === "vertical";
   const count = items.length;
-  const [active, setActive] = useState(Math.min(Math.max(defaultIndex, 0), count - 1));
+  const [active, setActive] = useState(() => clampIndex(defaultIndex, count));
+  const [bounds, setBounds] = useState({ w: 1120, h: height });
+  const [isPointerInside, setIsPointerInside] = useState(false);
+  const [isVisible, setIsVisible] = useState(true);
+  const [isTabActive, setIsTabActive] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
-  const prefersReduced =
-    typeof window !== "undefined" && window.matchMedia
-      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      : false;
+  // Convert legacy expandRatio to exact Framer Expand Accordion flex-grow stretch factor
+  const effectiveStretch =
+    stretch ?? (count > 1 ? Math.max(2.2, (expandRatio * (count - 1)) / (1 - Math.min(0.85, expandRatio))) : 4);
 
-  const applyLayout = useCallback(
-    (animate: boolean) => {
-      const panels = panelRefs.current;
-      if (!panels.length) return;
+  const isVertical =
+    orientation === "vertical" || (orientation === "auto" && bounds.w < 640);
 
-      const r = Math.min(Math.max(expandRatio, 0.2), 0.9);
-      const grow = count > 1 ? (r * (count - 1)) / (1 - r) : 1;
-      const mediaSize = mediaSizeRef.current;
-
-      tlRef.current?.kill();
-      const dur = animate && !prefersReduced ? duration : 0;
-      const tl = gsap.timeline();
-
-      panels.forEach((panel, i) => {
-        if (!panel) return;
-        const isActive = i === active;
-        const media = mediaRefs.current[i];
-        const bar = barRefs.current[i];
-        const text = textRefs.current[i];
-        const subtext = subtextRefs.current[i];
-
-        const rot = isActive ? 0 : i < active ? tilt : -tilt;
-        const rotProp = vertical ? { rotateX: -rot } : { rotateY: rot };
-
-        tl.to(panel, { flexGrow: isActive ? grow : 1, ...rotProp, duration: dur, ease }, 0);
-
-        if (media) {
-          const drift = Math.max(-1.5, Math.min(1.5, active - i));
-          const shift = drift * parallax * mediaSize * 0.06;
-          const gray = grayscale ? (isActive ? 0 : 1) : 0;
-          tl.to(
-            media,
-            {
-              xPercent: -50,
-              yPercent: -50,
-              x: vertical ? 0 : isActive ? 0 : shift,
-              y: vertical ? (isActive ? 0 : shift) : 0,
-              "--ag-gray": gray,
-              "--ag-dim": isActive ? 0 : 0.38,
-              duration: dur,
-              ease,
-            },
-            0
-          );
-        }
-
-        if (showLabels && bar && text) {
-          const textElements: HTMLElement[] = [bar, text];
-          if (subtext) textElements.push(subtext);
-
-          if (isActive) {
-            tl.to(
-              textElements,
-              { opacity: 1, x: 0, duration: dur, ease, stagger: prefersReduced ? 0 : stagger },
-              0
-            );
-          } else {
-            tl.to(textElements, { opacity: 0, x: -14, duration: dur * 0.6, ease }, 0);
-          }
-        }
-      });
-
-      tlRef.current = tl;
-    },
-    [
-      active,
-      count,
-      expandRatio,
-      duration,
-      ease,
-      vertical,
-      tilt,
-      parallax,
-      grayscale,
-      showLabels,
-      stagger,
-      prefersReduced,
-    ]
-  );
-
+  // Track container dimensions so expanded text width never reflows or squishes mid-transition
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
 
-    const measure = () => {
-      const rect = el.getBoundingClientRect();
-      const total = vertical ? rect.height : rect.width;
-      const usable = Math.max(total - gap * (count - 1), 120);
-      const size = Math.max(140, usable * Math.min(Math.max(expandRatio, 0.2), 0.9) * 1.22);
-      mediaSizeRef.current = size;
-      el.style.setProperty("--ag-media-size", `${size}px`);
-      applyLayout(!firstRunRef.current);
+    const updateSize = () => {
+      setBounds({ w: el.clientWidth, h: el.clientHeight });
     };
+    updateSize();
 
-    measure();
-    const ro = new ResizeObserver(measure);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [applyLayout, gap, count, expandRatio, vertical]);
-
-  useEffect(() => {
-    applyLayout(!firstRunRef.current);
-    firstRunRef.current = false;
-  }, [applyLayout]);
-
-  useEffect(
-    () => () => {
-      tlRef.current?.kill();
-    },
-    []
-  );
-
-  const activeRef = useRef(active);
-  useEffect(() => {
-    activeRef.current = active;
-  }, [active]);
-
-  const lastAutoAdvanceTime = useRef<number>(0);
-  const lastMousePosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const isArmedForwardRef = useRef<boolean>(true);
-  const isArmedBackwardRef = useRef<boolean>(true);
-  const cardActivationPosRef = useRef<number>(0);
-
-  const activateCard = useCallback((index: number) => {
-    activeRef.current = index;
-    setActive(index);
-    lastAutoAdvanceTime.current = Date.now();
-    isArmedForwardRef.current = false;
-    isArmedBackwardRef.current = false;
   }, []);
 
-  const handleEnter = (i: number) => {
-    if (trigger !== "hover") return;
-    if (i !== activeRef.current) {
-      activateCard(i);
+  // Track viewport intersection, tab focus, and reduced-motion preference
+  useEffect(() => {
+    const el = rootRef.current;
+    let io: IntersectionObserver | null = null;
+
+    if (el && typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            setIsVisible(entry.isIntersecting);
+          }
+        },
+        { threshold: 0.1 }
+      );
+      io.observe(el);
     }
-  };
 
-  const handleMouseMove = (i: number, e: React.MouseEvent<HTMLElement>) => {
-    if (trigger !== "hover") return;
+    const onVisibility = () => {
+      setIsTabActive(document.visibilityState !== "hidden");
+    };
+    if (typeof document !== "undefined") {
+      onVisibility();
+      document.addEventListener("visibilitychange", onVisibility);
+    }
 
-    const currentX = e.clientX;
-    const currentY = e.clientY;
-    const prevX = lastMousePosRef.current.x;
-    const prevY = lastMousePosRef.current.y;
-    lastMousePosRef.current = { x: currentX, y: currentY };
+    const mq =
+      typeof window !== "undefined" && window.matchMedia
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    const updateMotion = () => setReducedMotion(Boolean(mq?.matches));
+    updateMotion();
+    mq?.addEventListener?.("change", updateMotion);
 
-    // Only auto-advance from the currently active expanded card
-    if (i !== activeRef.current) return;
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    const currentPos = vertical ? currentY : currentX;
-    const rel = vertical
-      ? (currentY - rect.top) / rect.height
-      : (currentX - rect.left) / rect.width;
-
-    const distFromStart = vertical
-      ? currentY - rect.top
-      : currentX - rect.left;
-
-    const distFromEnd = vertical
-      ? rect.height - (currentY - rect.top)
-      : rect.width - (currentX - rect.left);
-
-    // Arm forward if mouse is in safe content zone or moved forward at least 25px
-    if (!isArmedForwardRef.current) {
-      if (rel < 0.80 || currentPos - cardActivationPosRef.current >= 25) {
-        isArmedForwardRef.current = true;
+    return () => {
+      io?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
       }
-    }
+      mq?.removeEventListener?.("change", updateMotion);
+    };
+  }, []);
 
-    // Arm backward if mouse is in safe content zone or moved backward at least 25px
-    if (!isArmedBackwardRef.current) {
-      if (rel > 0.20 || cardActivationPosRef.current - currentPos >= 25) {
-        isArmedBackwardRef.current = true;
-      }
-    }
-
-    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-    // 220ms cooldown between transitions for fluid, responsive browsing
-    if (now - lastAutoAdvanceTime.current < 220) return;
-
-    const isMovingForward = vertical
-      ? currentY >= prevY - 1
-      : currentX >= prevX - 1;
-
-    const isMovingBackward = vertical
-      ? currentY <= prevY + 1
-      : currentX <= prevX + 1;
-
-    // Reduced effect zone width: triggered in the last ~15% or 80px of the card
-    const isAtEnd = rel >= 0.85 || distFromEnd <= 80;
-    const isAtStart = rel <= 0.15 || distFromStart <= 80;
-
-    // 1. Hovering forward towards the next card
-    if (isMovingForward && isArmedForwardRef.current && isAtEnd && i < count - 1) {
-      cardActivationPosRef.current = currentPos;
-      activateCard(i + 1);
+  // Gentle pause-on-hover autoplay cycling when component is visible
+  useEffect(() => {
+    if (!autoPlay || count <= 1 || !isVisible || !isTabActive || reducedMotion || isPointerInside) {
       return;
     }
 
-    // 2. Hovering backward from the last card towards the first card
-    if (isMovingBackward && isArmedBackwardRef.current && isAtStart && i > 0) {
-      cardActivationPosRef.current = currentPos;
-      activateCard(i - 1);
-      return;
+    const timer = window.setInterval(() => {
+      setActive((prev) => (prev + 1) % count);
+    }, Math.max(2000, autoPlayInterval));
+
+    return () => window.clearInterval(timer);
+  }, [autoPlay, autoPlayInterval, count, isVisible, isTabActive, reducedMotion, isPointerInside]);
+
+  const activateCard = useCallback(
+    (index: number) => {
+      setActive(clampIndex(index, count));
+    },
+    [count]
+  );
+
+  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLDivElement>) => {
+    const nextKey = isVertical ? "ArrowDown" : "ArrowRight";
+    const prevKey = isVertical ? "ArrowUp" : "ArrowLeft";
+
+    if (e.key === nextKey) {
+      e.preventDefault();
+      const target = (index + 1) % count;
+      activateCard(target);
+      const tiles = rootRef.current?.querySelectorAll<HTMLElement>("[data-ea-tile]");
+      tiles?.[target]?.focus();
+    } else if (e.key === prevKey) {
+      e.preventDefault();
+      const target = (index - 1 + count) % count;
+      activateCard(target);
+      const tiles = rootRef.current?.querySelectorAll<HTMLElement>("[data-ea-tile]");
+      tiles?.[target]?.focus();
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      activateCard(index);
     }
   };
 
-  const handleClick = (i: number, e: React.MouseEvent) => {
-    if (i !== activeRef.current) {
-      e.preventDefault();
-      activateCard(i);
-    }
-  };
+  // Pre-calculate exact expanded panel width (E) matching Framer Expand Accordion
+  const axisTotal = isVertical ? bounds.h : bounds.w;
+  const usableAxis = Math.max(0, axisTotal - gap * Math.max(0, count - 1));
+  const expandedAxisWidth =
+    count > 0 ? (usableAxis * effectiveStretch) / (effectiveStretch + Math.max(0, count - 1)) : usableAxis;
+  const textBoxWidth = isVertical ? bounds.w : Math.max(260, expandedAxisWidth);
 
-  const handleKeyDown = (i: number, e: React.KeyboardEvent) => {
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-      e.preventDefault();
-      activateCard((i + 1) % count);
-    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-      e.preventDefault();
-      activateCard((i - 1 + count) % count);
-    }
-  };
+  const speed = reducedMotion ? 0 : duration;
+  const curve = "cubic-bezier(0.65, 0.05, 0.2, 1)";
+  const revealDelay = speed * 0.42;
+  const exitSpeed = speed * 0.35;
 
   return (
     <div
       ref={rootRef}
-      className={`accordion-gallery${vertical ? " accordion-gallery--vertical" : ""}${className ? ` ${className}` : ""}`}
-      style={
-        {
-          "--ag-accent": accentColor,
-          "--ag-overlay": overlayColor,
-          "--ag-text": textColor,
-          "--ag-gap": `${gap}px`,
-          "--ag-radius": `${radius}px`,
-          height: vertical ? `${Math.round(height * 1.6)}px` : `${height}px`,
-        } as React.CSSProperties
-      }
       role="list"
       aria-label="Six Pillars of Defensible Understanding Accordion Gallery"
+      onPointerEnter={() => setIsPointerInside(true)}
+      onPointerLeave={() => setIsPointerInside(false)}
+      className={`expand-accordion${isVertical ? " expand-accordion--vertical" : ""}${
+        className ? ` ${className}` : ""
+      }`}
+      style={
+        {
+          "--ea-accent": accentColor,
+          "--ea-ink": textColor,
+          "--ea-gap": `${gap}px`,
+          "--ea-radius": `${radius}px`,
+          "--ea-speed": `${speed}s`,
+          height: isVertical ? `${Math.round(height * 1.48)}px` : `${height}px`,
+        } as React.CSSProperties
+      }
     >
-      {items.map((item, i) => {
-        const isActive = i === active;
-        const panelProps = {
-          ref: (el: HTMLElement | null) => {
-            panelRefs.current[i] = el;
-          },
-          className: `ag-panel${isActive ? " ag-panel--active" : ""}`,
-          style: { borderRadius: `${radius}px` },
-          onClick: (e: React.MouseEvent) => handleClick(i, e),
-          onMouseEnter: () => handleEnter(i),
-          onMouseMove: (e: React.MouseEvent<HTMLElement>) => handleMouseMove(i, e),
-          onFocus: () => setActive(i),
-          onKeyDown: (e: React.KeyboardEvent) => handleKeyDown(i, e),
-          role: "listitem" as const,
-          tabIndex: 0,
-          "aria-current": isActive ? ("true" as const) : undefined,
-          "aria-label": `${item.number ? item.number + " - " : ""}${item.label || ""}`,
-        };
+      {items.map((item, idx) => {
+        const isActive = idx === active;
+        const numberStr = item.number || padTwo(idx + 1);
+        const totalStr = padTwo(count);
+        const hasLink = isActive && Boolean(item.link);
+        const statement = item.quote || item.sublabel || "";
 
-        const content = (
-          <>
-            <span className="ag-panel__frame">
+        const staggeredReveal = (step: number, offsetY = 14): React.CSSProperties => ({
+          opacity: isActive ? 1 : 0,
+          transform: isActive ? "translateY(0)" : `translateY(${offsetY}px)`,
+          filter: isActive ? "blur(0px)" : "blur(6px)",
+          transition: isActive
+            ? `opacity ${speed * 0.7}s ease ${revealDelay + step * 0.07}s, transform ${
+                speed * 0.8
+              }s ${curve} ${revealDelay + step * 0.07}s, filter ${speed * 0.7}s ease ${
+                revealDelay + step * 0.07
+              }s`
+            : `opacity ${exitSpeed}s ease, transform ${exitSpeed}s ease, filter ${exitSpeed}s ease`,
+        });
+
+        return (
+          <div
+            key={item.id || idx}
+            role="listitem"
+            tabIndex={0}
+            data-ea-tile
+            aria-expanded={isActive}
+            aria-label={`${numberStr} - ${item.label || ""}`}
+            onPointerEnter={(e) => {
+              if (trigger === "hover" && e.pointerType === "mouse") {
+                activateCard(idx);
+              }
+            }}
+            onClick={() => activateCard(idx)}
+            onFocus={() => activateCard(idx)}
+            onKeyDown={(e) => handleKeyDown(idx, e)}
+            className={`ea-tile${isActive ? " ea-tile--active" : ""}`}
+            style={{
+              flexGrow: isActive ? effectiveStretch : 1,
+            }}
+          >
+            {/* Full-Bleed Background Media */}
+            <picture>
+              <source srcSet={item.image} type="image/webp" />
+              <img
+                src={item.fallbackImage || item.image}
+                alt={item.alt || item.label || ""}
+                draggable={false}
+                loading="lazy"
+                decoding="async"
+                className="ea-pic"
+              />
+            </picture>
+
+            {/* Atmospheric Multi-Stop Shade Overlay */}
+            <div
+              className="ea-shade"
+              aria-hidden="true"
+              style={{
+                background: `linear-gradient(180deg, rgba(10,10,14,0.28) 0%, rgba(10,10,14,0) 24%, rgba(10,10,14,0.06) 44%, rgba(10,10,14,${shade}) 100%)`,
+                opacity: isActive ? 1 : 0.78,
+              }}
+            />
+
+            {/* Top-Right Morphing Pill (+ <-> Explore ↗) */}
+            <a
+              href={hasLink ? item.link : undefined}
+              tabIndex={hasLink ? 0 : -1}
+              aria-hidden={!hasLink}
+              aria-label={hasLink ? `${ctaLabel} — ${item.label || ""}` : undefined}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!hasLink) {
+                  e.preventDefault();
+                  activateCard(idx);
+                }
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="ea-pill"
+              style={{
+                padding: isActive ? "0 4px 0 14px" : "4px",
+                cursor: hasLink ? "pointer" : "inherit",
+              }}
+            >
               <span
-                className="ag-panel__media"
-                ref={(el: HTMLElement | null) => {
-                  mediaRefs.current[i] = el;
+                className="ea-pill__label"
+                style={{
+                  maxWidth: isActive ? 140 : 0,
+                  marginRight: isActive ? 10 : 0,
+                  opacity: isActive ? 1 : 0,
                 }}
               >
-                <picture>
-                  <source srcSet={item.image} type="image/webp" />
-                  <img
-                    src={item.fallbackImage || item.image}
-                    alt={item.alt || item.label || ""}
-                    draggable="false"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </picture>
+                {ctaLabel}
               </span>
-              <span className="ag-panel__overlay" aria-hidden="true" />
-            </span>
-            {showLabels && (
-              <span className="ag-panel__label" aria-hidden="true">
-                <span
-                  className="ag-panel__bar"
-                  ref={(el: HTMLElement | null) => {
-                    barRefs.current[i] = el;
-                  }}
-                />
-                <span className="ag-panel__content">
-                  <span
-                    className="ag-panel__text"
-                    ref={(el: HTMLElement | null) => {
-                      textRefs.current[i] = el;
+
+              <span
+                className="ea-knob"
+                style={{
+                  background: isActive ? accentColor : "transparent",
+                  color: isActive ? "#0B0B0E" : textColor,
+                }}
+              >
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <g
+                    style={{
+                      transformOrigin: "12px 12px",
+                      transform: isActive ? "rotate(-45deg)" : "none",
+                      transition: `transform ${speed * 0.6}s ${curve}`,
                     }}
                   >
-                    {item.number && (
-                      <span className="ag-panel__number">{item.number}</span>
-                    )}
-                    {item.label}
-                  </span>
-                  {item.sublabel && (
-                    <span
-                      className="ag-panel__subtext"
-                      ref={(el: HTMLElement | null) => {
-                        subtextRefs.current[i] = el;
+                    <path
+                      d="M12 7v10"
+                      style={{
+                        opacity: isActive ? 0 : 1,
+                        transition: `opacity ${speed * 0.3}s ease`,
                       }}
-                    >
-                      {item.sublabel}
-                    </span>
-                  )}
-                </span>
+                    />
+                    <path d="M7 12h10" />
+                    <path
+                      d="M13.5 8.5L17 12l-3.5 3.5"
+                      style={{
+                        opacity: isActive ? 1 : 0,
+                        transition: `opacity ${speed * 0.3}s ease ${isActive ? speed * 0.25 : 0}s`,
+                      }}
+                    />
+                  </g>
+                </svg>
               </span>
-            )}
-          </>
-        );
+            </a>
 
-        return item.link ? (
-          <a key={item.id || i} {...panelProps} href={item.link}>
-            {content}
-          </a>
-        ) : (
-          <div key={item.id || i} {...panelProps}>
-            {content}
+            {/* Collapsed Strip Chrome: Top-Left Number & Bottom-Left Title */}
+            {showCount && (
+              <div
+                aria-hidden="true"
+                className="font-mono text-xs tabular-nums pointer-events-none"
+                style={{
+                  position: "absolute",
+                  top: 18,
+                  left: 14,
+                  color: textColor,
+                  opacity: isActive ? 0 : 0.88,
+                  transition: isActive
+                    ? `opacity ${exitSpeed}s ease`
+                    : `opacity ${speed * 0.6}s ease ${speed * 0.4}s`,
+                }}
+              >
+                {numberStr}
+              </div>
+            )}
+
+            {showLabels && item.label && (
+              <div
+                aria-hidden="true"
+                className="font-['Plus_Jakarta_Sans',sans-serif] text-[13px] font-semibold pointer-events-none truncate"
+                style={{
+                  position: "absolute",
+                  left: 14,
+                  bottom: 16,
+                  maxWidth: "calc(100% - 28px)",
+                  color: textColor,
+                  opacity: isActive ? 0 : 0.94,
+                  textShadow: "0 1px 10px rgba(0,0,0,0.85)",
+                  transition: isActive
+                    ? `opacity ${exitSpeed}s ease`
+                    : `opacity ${speed * 0.6}s ease ${speed * 0.4}s`,
+                }}
+              >
+                {item.label}
+              </div>
+            )}
+
+            {/* Expanded Card Content Layer (Fixed Width = textBoxWidth so text never wraps mid-slide) */}
+            {showLabels && (
+              <div
+                aria-hidden={!isActive}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  bottom: 0,
+                  width: textBoxWidth,
+                  padding: "0 22px 22px",
+                  boxSizing: "border-box",
+                  color: textColor,
+                  pointerEvents: "none",
+                  zIndex: 3,
+                }}
+              >
+                {statement && (
+                  <p
+                    className="font-['Newsreader',Georgia,serif] text-lg sm:text-[21px] leading-[1.35] font-normal m-0"
+                    style={{
+                      ...staggeredReveal(1, 14),
+                      textWrap: "pretty",
+                      textShadow: "0 2px 16px rgba(0,0,0,0.75)",
+                    }}
+                  >
+                    {statement}
+                  </p>
+                )}
+
+                <div
+                  style={{
+                    ...staggeredReveal(2, 12),
+                    marginTop: 16,
+                    display: "flex",
+                    alignItems: "flex-end",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <div className="min-w-0 font-['Plus_Jakarta_Sans',sans-serif]">
+                    <div
+                      style={{
+                        width: isActive ? 24 : 0,
+                        height: 2,
+                        borderRadius: 2,
+                        background: accentColor,
+                        marginBottom: 9,
+                        transition: `width ${speed * 0.8}s ${curve} ${revealDelay + 0.16}s`,
+                      }}
+                    />
+                    <div className="text-[14px] font-semibold tracking-tight text-[#FEF5E5]">
+                      {item.label}
+                    </div>
+                    {item.sublabel && (
+                      <div className="text-[12px] text-[#CFC2B4]/85 mt-0.5">
+                        {item.sublabel}
+                      </div>
+                    )}
+                  </div>
+
+                  {showCount && (
+                    <div className="font-mono text-xs tabular-nums whitespace-nowrap text-[#FEF5E5]/75">
+                      {numberStr} / {totalStr}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         );
       })}
