@@ -1,7 +1,9 @@
 import React, { useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 
 export interface CourseCardData {
   slug: string;
+  indexNumber: string;
   image: string;
   fallbackImage: string;
   badgeTrack: string;
@@ -23,10 +25,10 @@ const CourseCardMedia: React.FC<{
   const [hasError, setHasError] = useState(false);
 
   return (
-    <div className="h-[125px] sm:h-[135px] w-full overflow-hidden relative bg-[#1E1A2E] shrink-0">
-      {/* Animated shimmer skeleton while image is loading */}
+    <div className="absolute inset-x-0 top-0 h-[62%] w-full overflow-hidden bg-[#12101B]">
+      {/* Subtle skeleton shimmer while image loads */}
       {!isLoaded && !hasError && (
-        <div className="absolute inset-0 bg-gradient-to-r from-[#181424] via-[#2D2345] to-[#181424] animate-pulse" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#12101B] via-[#1E1A2C] to-[#12101B] animate-pulse" />
       )}
 
       {!hasError ? (
@@ -40,22 +42,28 @@ const CourseCardMedia: React.FC<{
             decoding="async"
             onLoad={() => setIsLoaded(true)}
             onError={() => setHasError(true)}
-            className={`w-full h-full object-cover select-none pointer-events-none transition-all duration-500 ease-out hover:scale-105 ${
-              isLoaded ? "opacity-100" : "opacity-0"
+            className={`w-full h-full object-cover select-none pointer-events-none transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.06] group-hover:brightness-110 ${
+              isLoaded ? "opacity-90 group-hover:opacity-100" : "opacity-0"
             }`}
           />
         </picture>
       ) : (
-        /* Themed geometric fallback if offline */
-        <div className="w-full h-full bg-gradient-to-br from-[#1C162E] via-[#2A1D45] to-[#120F24] p-3 flex flex-col justify-between">
-          <div className="w-6 h-6 rounded-md bg-purple-500/20 border border-purple-400/30 flex items-center justify-center text-purple-300 font-mono text-[10px] font-bold">
-            {badgeTrack.slice(0, 2).toUpperCase()}
-          </div>
-          <span className="font-['Newsreader',Georgia,serif] text-xs text-purple-100 font-medium line-clamp-1">
-            {title}
+        <div className="w-full h-full bg-gradient-to-br from-[#1C162E] via-[#241B3B] to-[#0E0E12] p-5 flex flex-col justify-end">
+          <span className="font-mono text-[10px] tracking-widest uppercase text-[#E6CAA4]/70">
+            {badgeTrack}
           </span>
         </div>
       )}
+
+      {/* Multi-stop cinematic vignette dissolving seamlessly into the obsidian card base */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(14,14,18,0.42) 0%, rgba(14,14,18,0.08) 32%, rgba(14,14,18,0.62) 68%, #0E0E12 98%)",
+        }}
+        aria-hidden="true"
+      />
     </div>
   );
 };
@@ -63,72 +71,77 @@ const CourseCardMedia: React.FC<{
 const COURSES_DATA: CourseCardData[] = [
   {
     slug: "web-development-foundations",
+    indexNumber: "01",
     image: "/courses/web-dev-master-photo.webp",
     fallbackImage: "/courses/web-dev-master-photo.jpg",
-    badgeTrack: "FOUNDATION TRACK",
+    badgeTrack: "Foundation",
     level: "Beginner",
     title: "Web Development Foundations",
     description:
-      "Learn modern web development with hands-on projects, component architecture, and responsive real-world applications.",
+      "Build modern interfaces, responsive layouts, and full-stack web architecture through real projects.",
     modules: "12 Modules",
     duration: "48 hrs",
     highlight: "Practical Projects",
   },
   {
     slug: "python-fundamentals",
+    indexNumber: "02",
     image: "/courses/python-fundamentals.webp",
     fallbackImage: "/courses/python-fundamentals.jpg",
-    badgeTrack: "FOUNDATION TRACK",
+    badgeTrack: "Foundation",
     level: "Beginner",
     title: "Python Fundamentals",
     description:
-      "Master Python from first principles. Build real projects, solve algorithmic problems, and prove deep conceptual understanding.",
+      "Master Python from first principles with live sandbox execution and algorithmic problem solving.",
     modules: "8 Modules",
     duration: "36 hrs",
     highlight: "Hands-on Sandbox",
   },
   {
     slug: "data-structures-problem-solving",
+    indexNumber: "03",
     image: "/courses/data-structures-problem-solving.webp",
     fallbackImage: "/courses/data-structures-problem-solving.jpg",
-    badgeTrack: "CORE TRACK",
+    badgeTrack: "Core",
     level: "Intermediate",
     title: "Data Structures & Problem Solving",
     description:
-      "Build defensible computer science intuition with guided visualization, algorithmic proofs, and robust edge-case mastery.",
+      "Develop defensible CS intuition through visual tracing, complexity proofs, and edge-case defense.",
     modules: "14 Modules",
     duration: "52 hrs",
     highlight: "Algorithmic Defense",
   },
   {
     slug: "genai-llm-application-engineering",
+    indexNumber: "04",
     image: "/courses/genai-llm-application-engineering.webp",
     fallbackImage: "/courses/genai-llm-application-engineering.jpg",
-    badgeTrack: "SPECIALIZED TRACK",
+    badgeTrack: "Specialized",
     level: "Intermediate",
     title: "GenAI & LLM Engineering",
     description:
-      "Architect autonomous agent systems, fine-tune models, and deploy production-grade retrieval-augmented generation pipelines.",
+      "Architect autonomous agents, evaluation harnesses, and production-ready retrieval pipelines.",
     modules: "10 Modules",
     duration: "40 hrs",
     highlight: "Production AI Labs",
   },
   {
     slug: "sql-relational-database-design",
+    indexNumber: "05",
     image: "/courses/sql-relational-database-design.webp",
     fallbackImage: "/courses/sql-relational-database-design.jpg",
-    badgeTrack: "CORE TRACK",
+    badgeTrack: "Core",
     level: "Beginner",
     title: "SQL & Relational Databases",
     description:
-      "Design schema architectures, optimize complex queries, and manage transactional integrity and high-concurrency systems.",
+      "Design normalized schemas, tune complex queries, and verify transactional integrity under load.",
     modules: "8 Modules",
     duration: "32 hrs",
     highlight: "Schema Architecture",
   },
 ];
 
-// Duplicate items twice to ensure completely seamless infinite scrolling loop
+// Duplicate items twice for seamless infinite marquee loop
 const SCROLLING_COURSES = [...COURSES_DATA, ...COURSES_DATA];
 
 interface DraggableCurriculumCarouselProps {
@@ -151,9 +164,8 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
   return (
     <section
       id="courses"
-      className="relative pt-10 sm:pt-14 pb-14 sm:pb-18 px-0 bg-transparent overflow-hidden"
+      className="relative pt-12 sm:pt-16 pb-16 sm:pb-20 px-0 bg-transparent overflow-hidden"
     >
-      {/* Inject custom infinite marquee keyframes */}
       <style>{`
         @keyframes autoCourseScroll {
           0% {
@@ -166,50 +178,59 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
         .animate-course-scroll {
           display: flex;
           width: max-content;
-          animation: autoCourseScroll 35s linear infinite;
+          animation: autoCourseScroll 40s linear infinite;
           will-change: transform;
         }
         .animate-course-scroll:hover {
           animation-play-state: paused;
         }
+        @media (prefers-reduced-motion: reduce) {
+          .animate-course-scroll {
+            animation: none;
+            width: 100%;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 1rem;
+          }
+        }
       `}</style>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-12">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-7 sm:mb-9">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-purple-300/30 bg-purple-950/40 backdrop-blur-md mb-2.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-purple-300 animate-pulse" />
-            <span className="font-mono text-[10.5px] uppercase tracking-widest text-purple-200 font-semibold">
-              Curated Tracks
-            </span>
+        {/* Editorial Section Header */}
+        <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-11">
+          <div className="font-['JetBrains_Mono',monospace] text-[10.5px] uppercase tracking-[0.24em] text-[#E6CAA4]/85 mb-2.5">
+            Curated Tracks • 05 Courses
           </div>
-          <h2 className="font-['Newsreader',Georgia,serif] text-3xl sm:text-5xl text-white font-normal leading-tight">
-            Courses built for real understanding.
+          <h2 className="font-['Newsreader',Georgia,serif] text-3xl sm:text-5xl text-[#FEF5E5] font-normal leading-tight tracking-tight">
+            Courses built for{" "}
+            <span className="italic font-['Cormorant_Garamond',Georgia,serif] text-[#E6CAA4]">
+              real understanding.
+            </span>
           </h2>
-          <p className="mt-2 text-sm sm:text-base text-[#D1D5DB] font-normal max-w-2xl mx-auto leading-relaxed">
+          <p className="mt-2.5 font-['Inter',sans-serif] text-sm sm:text-[15px] text-zinc-400 font-normal max-w-xl mx-auto leading-relaxed">
             Explore curated courses, learn with AI, and demonstrate what you know.
           </p>
         </div>
       </div>
 
-      {/* Infinite Horizontal Auto-Scrolling Track with edge fade */}
+      {/* Infinite Horizontal Marquee Stage with Soft Edge Fade */}
       <div
-        className="relative w-full overflow-hidden py-2"
+        className="relative w-full overflow-hidden py-3"
         style={{
           maskImage:
-            "linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%)",
+            "linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)",
           WebkitMaskImage:
-            "linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%)",
+            "linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)",
         }}
       >
         <div className="animate-course-scroll py-2">
           {SCROLLING_COURSES.map((course, idx) => (
-            <div
+            <article
               key={`${course.slug}-${idx}`}
               onClick={() => handleNavigateToCourse(course.slug)}
-              className="w-[275px] sm:w-[295px] md:w-[310px] shrink-0 mx-2.5 sm:mx-3 rounded-[20px] sm:rounded-[22px] bg-[#FFFCF7] text-[#111827] overflow-hidden border border-[#E8E2D9] shadow-[0_12px_30px_-10px_rgba(0,0,0,0.6)] hover:shadow-[0_18px_40px_-10px_rgba(0,0,0,0.8)] hover:-translate-y-1 transition-all duration-300 flex flex-col h-[360px] sm:h-[375px] cursor-pointer"
+              className="group relative w-[280px] sm:w-[306px] md:w-[322px] h-[396px] sm:h-[412px] shrink-0 mx-2.5 sm:mx-3.5 rounded-[22px] bg-[#0E0E12] border border-white/[0.09] hover:border-[#E6CAA4]/35 shadow-[0_20px_48px_-18px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.07)] hover:-translate-y-1.5 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden flex flex-col justify-between cursor-pointer"
             >
-              {/* Top Course Photo (Compact Height with WebP, Skeleton, and Fallback) */}
+              {/* Upper Cinematic Full-Bleed Artwork Layer */}
               <CourseCardMedia
                 webpSrc={course.image}
                 fallbackSrc={course.fallbackImage}
@@ -217,60 +238,68 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
                 badgeTrack={course.badgeTrack}
               />
 
-              {/* Card Body */}
-              <div className="p-3.5 sm:p-4 flex flex-col justify-between flex-1">
-                <div>
-                  {/* Badges Row */}
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="flex items-center gap-1">
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#F2ECF8] text-[#5A2DA2] font-mono text-[9px] sm:text-[9.5px] font-bold tracking-wider uppercase">
-                        CERTIFY
-                      </span>
-                      <span className="px-1.5 sm:px-2 py-0.5 rounded-full bg-[#F2ECF8] text-[#5A2DA2] font-mono text-[9px] sm:text-[9.5px] font-bold tracking-wider uppercase">
-                        {course.badgeTrack}
-                      </span>
-                    </div>
-                    <span className="text-[11px] sm:text-[11.5px] font-medium text-[#6B7280]">
-                      {course.level}
-                    </span>
-                  </div>
+              {/* Subtle Hover Specular Rim Glow Inside Card */}
+              <div
+                className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none bg-[radial-gradient(circle_at_50%_0%,rgba(230,202,164,0.12)_0%,transparent_55%)]"
+                aria-hidden="true"
+              />
 
-                  {/* Course Title */}
-                  <h3 className="font-['Newsreader',Georgia,serif] text-[18px] sm:text-[20px] text-[#111827] font-normal leading-[1.2] tracking-tight mb-1.5 line-clamp-1">
+              {/* Floating Top Metadata HUD */}
+              <div className="relative z-10 p-4 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/[0.12] font-mono text-[10px] uppercase tracking-[0.14em] text-[#E6CAA4]">
+                  <span>{course.indexNumber}</span>
+                  <span className="text-white/25">•</span>
+                  <span>{course.badgeTrack}</span>
+                </span>
+
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/[0.1] font-['Plus_Jakarta_Sans',sans-serif] text-[10.5px] font-medium text-zinc-200">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      course.level === "Beginner" ? "bg-emerald-400" : "bg-[#E6CAA4]"
+                    }`}
+                  />
+                  <span>{course.level}</span>
+                </span>
+              </div>
+
+              {/* Lower Obsidian Editorial Content Layer */}
+              <div className="relative z-10 px-5 pb-5 pt-2 flex flex-col gap-3.5 mt-auto">
+                <div>
+                  <h3 className="font-['Newsreader',Georgia,serif] text-[22px] sm:text-[24px] text-[#FEF5E5] group-hover:text-white font-normal leading-[1.16] tracking-tight transition-colors duration-300 mb-2">
                     {course.title}
                   </h3>
-
-                  {/* Course Description */}
-                  <p className="text-[11.5px] sm:text-[12px] text-[#4B5563] font-normal leading-relaxed line-clamp-2">
+                  <p className="font-['Inter',sans-serif] text-[12.5px] text-zinc-400 group-hover:text-zinc-300 font-normal leading-[1.58] transition-colors duration-300">
                     {course.description}
                   </p>
                 </div>
 
-                {/* Bottom Metadata & Clearly Clickable Explore Button */}
-                <div className="border-t border-[#E5E1DA] pt-2.5 mt-auto flex items-center justify-between gap-2">
-                  <div className="text-[10.5px] sm:text-[11px] text-[#374151] font-medium flex items-center gap-1 flex-wrap">
-                    <span>{course.modules}</span>
-                    <span>•</span>
-                    <span>{course.duration}</span>
-                    <span>•</span>
-                    <span className="text-[#5A2DA2] font-semibold">{course.highlight}</span>
+                {/* Hairline Divider & Footer Telemetry + Interactive Action */}
+                <div className="pt-3.5 border-t border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-['Inter',sans-serif] text-[11px] text-zinc-400 flex items-center gap-1.5">
+                      <span>{course.modules}</span>
+                      <span className="text-zinc-600">•</span>
+                      <span>{course.duration}</span>
+                    </div>
+                    <div className="font-mono text-[10.5px] text-[#E6CAA4]/90 font-medium tracking-wide mt-0.5 truncate">
+                      {course.highlight}
+                    </div>
                   </div>
 
-                  {/* Clickable Explore Button */}
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleNavigateToCourse(course.slug);
                     }}
-                    className="px-3 py-1 sm:py-1.5 rounded-full bg-[#5A2DA2] hover:bg-[#4C1D95] active:scale-95 text-white font-medium text-[11.5px] sm:text-[12px] flex items-center gap-1 transition-all shadow-sm hover:shadow-md shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] group-hover:bg-[#EAE6DF] border border-white/[0.12] group-hover:border-transparent text-[#FEF5E5] group-hover:text-[#0B0B0E] font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[11.5px] tracking-wide transition-all duration-300 active:scale-95 shrink-0 cursor-pointer"
                   >
                     <span>Explore</span>
-                    <span className="text-xs font-bold">→</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </button>
                 </div>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       </div>
