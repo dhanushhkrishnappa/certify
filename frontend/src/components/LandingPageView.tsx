@@ -33,7 +33,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const [showPreloader, setShowPreloader] = useState(() => !hasInitialPreloaderRun);
 
   return (
-    <div className="relative min-h-screen bg-black font-['Plus_Jakarta_Sans',sans-serif] text-[#EDE4D8] antialiased selection:bg-[#E6CAA4] selection:text-[#2A170E] overflow-x-hidden">
+    <div className="relative min-h-screen bg-black font-['Plus_Jakarta_Sans',sans-serif] text-[#EDE4D8] antialiased selection:bg-[#E6CAA4] selection:text-[#2A170E] overflow-x-clip">
       {/* Framer Logo Pre-loader: Fixed Overlay on Initial Visit */}
       {showPreloader && (
         <LogoPreloader

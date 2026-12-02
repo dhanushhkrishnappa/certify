@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
-import { ChevronUp, ChevronDown } from "lucide-react";
 
 interface HeroSectionProps {
   onExploreCourses: () => void;
@@ -70,7 +69,7 @@ const SLIDES: SlideMeta[] = [
   },
 ];
 
-// Axis Supply CMS Vertical Gallery math primitives
+// Axis Supply CMS Vertical Gallery math helpers
 const clamp = (v: number, min: number, max: number) => (v < min ? min : v > max ? max : v);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const smoothstep = (t: number) => {
@@ -79,12 +78,8 @@ const smoothstep = (t: number) => {
 };
 const focusBlend = (index: number, pos: number) => smoothstep(1 - Math.abs(index - pos));
 const wrapMod = (i: number, n: number) => ((i % n) + n) % n;
-const wrappedDist = (i: number, pos: number, n: number) =>
-  Math.abs(wrapMod(i - pos + n / 2, n) - n / 2);
 const introEase = (t: number) => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
-const rubberband = (x: number) => (x * 0.42) / (1 + x * 0.9);
 const parenMarker = (index: number) => `(${index + 1})`;
-const padTwo = (n: number) => String(n).padStart(2, "0");
 
 function computeDynamicOffsets(
   pos: number,
@@ -137,32 +132,31 @@ interface LightboxState {
 
 const ACCENT = "#E6CAA4";
 const INK = "#FEF5E5";
-const MUTED = "#71717A";
+const MUTED = "#7A7685";
 const MARKER_COLOR = "#9E99A8";
 const CARD_FILL = "#111116";
-const BACKDROP = "rgba(9, 9, 13, 0.96)";
+const BACKDROP = "rgba(8, 8, 12, 0.96)";
 
-const FOCUS_RATIO = 1.76;
-const REST_RATIO = 2.02;
-const GAP = 14;
+const FOCUS_RATIO = 16 / 9;
+const REST_RATIO = 2.04;
+const GAP = 16;
 const RADIUS = 16;
-const STIFFNESS = 170;
-const PARALLAX = 0.28;
+const STIFFNESS = 190;
 const LIFT = 1.02;
-const DIM_OTHERS = 0.68;
+const DIM_OTHERS = 0.65;
 
 export const HeroSection: React.FC<HeroSectionProps> = () => {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const scopeClass = `cvg-${uid}`;
   const count = SLIDES.length;
 
+  const runwayRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const bubbleTextRef = useRef<HTMLSpanElement>(null);
 
-  const [bounds, setBounds] = useState({ w: 1120, h: 640 });
-  const [activeDisplayIndex, setActiveDisplayIndex] = useState(0);
-  const [renderedCenter, setRenderedCenter] = useState(0);
+  const [bounds, setBounds] = useState({ w: 1280, h: 760 });
+  const [activeIndex, setActiveIndex] = useState(0);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
 
   const lightboxRef = useRef<LightboxState | null>(null);
@@ -177,41 +171,53 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     target: 0,
     raf: 0,
     last: 0,
-    inView: typeof IntersectionObserver === "undefined",
+    inView: false,
     tabOn: typeof document === "undefined" || document.visibilityState !== "hidden",
     reduce: false,
-    drag: null as { id: number; y0: number; p0: number; moved: boolean; trail: [number, number][] } | null,
-    suppressClick: false,
     introAt: null as number | null,
-    hoverStage: false,
     hoverSlot: null as number | null,
-    autoTimer: 0 as number,
+    drag: null as { id: number; y0: number; scrollY0: number; moved: boolean } | null,
+    suppressClick: false,
   });
 
   const isMobile = bounds.w < 900;
-  const stackX = isMobile ? 50 : 66;
-  const focusW = isMobile ? 88 : 54;
-  const restW = isMobile ? 64 : 35;
-  const sideInset = isMobile ? 16 : 24;
+  const maxStageWidth = Math.min(bounds.w, 1340);
+  const stageLeftOffset = (bounds.w - maxStageWidth) / 2;
+  const stackX = isMobile ? bounds.w * 0.5 : stageLeftOffset + maxStageWidth * 0.63;
+  const focusW = isMobile ? Math.min(bounds.w * 0.86, 560) : Math.min(maxStageWidth * 0.54, bounds.h * 0.54 * FOCUS_RATIO);
+  const focusH = focusW / FOCUS_RATIO;
+  const restW = isMobile ? focusW * 0.72 : focusW * 0.64;
+  const restH = restW / REST_RATIO;
+  const boxW = Math.max(focusW, restW);
+  const boxH = Math.max(focusH, restH);
+  const navInset = isMobile ? 16 : Math.max(24, stageLeftOffset + 40);
 
-  const fw = (bounds.w * focusW) / 100;
-  const fh = fw / FOCUS_RATIO;
-  const rw = (bounds.w * restW) / 100;
-  const rh = rw / REST_RATIO;
-  const boxW = Math.max(fw, rw);
-  const boxH = Math.max(fh, rh);
-  const reach = Math.min(6, Math.ceil(bounds.h / 2 / Math.max(36, rh + GAP)) + 1);
+  const dimsRef = useRef({
+    fw: focusW,
+    fh: focusH,
+    rw: restW,
+    rh: restH,
+    boxW,
+    boxH,
+    cx: stackX,
+    cy: bounds.h / 2,
+    isMobile,
+    navInset,
+  });
+  dimsRef.current = {
+    fw: focusW,
+    fh: focusH,
+    rw: restW,
+    rh: restH,
+    boxW,
+    boxH,
+    cx: stackX,
+    cy: bounds.h / 2,
+    isMobile,
+    navInset,
+  };
 
-  const dimsRef = useRef({ fw, fh, rw, rh, boxW, boxH, cx: (bounds.w * stackX) / 100, cy: bounds.h / 2, isMobile });
-  dimsRef.current = { fw, fh, rw, rh, boxW, boxH, cx: (bounds.w * stackX) / 100, cy: bounds.h / 2, isMobile };
-
-  const lo = renderedCenter - reach;
-  const hi = renderedCenter + 1 + reach;
-  const rangeRef = useRef({ lo, hi });
-  rangeRef.current = { lo, hi };
-  const centerRef = useRef(renderedCenter);
-
-  // Measure stage with ResizeObserver
+  // Measure sticky viewport dimensions cleanly
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -220,7 +226,9 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
       const w = el.offsetWidth || rect.width;
       const h = el.offsetHeight || rect.height;
       if (w > 0 && h > 0) {
-        setBounds((prev) => (Math.abs(prev.w - w) > 0.5 || Math.abs(prev.h - h) > 0.5 ? { w, h } : prev));
+        setBounds((prev) =>
+          Math.abs(prev.w - w) > 0.5 || Math.abs(prev.h - h) > 0.5 ? { w, h } : prev
+        );
       }
     };
     measure();
@@ -233,50 +241,61 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  // Core 120fps physics & paint engine (never blocks page vertical scroll)
-  const engine = useRef({
-    permitted: () => simRef.current.inView && simRef.current.tabOn,
-    clearAuto: () => {
-      const s = simRef.current;
-      if (s.autoTimer) {
-        window.clearTimeout(s.autoTimer);
-        s.autoTimer = 0;
+  // Scroll smoothly to any slide index along the sticky runway (single source of truth)
+  const scrollToSlide = useCallback(
+    (index: number) => {
+      const runway = runwayRef.current;
+      if (!runway) return;
+      const clampedIdx = clamp(index, 0, count - 1);
+      const rect = runway.getBoundingClientRect();
+      const scrollSpan = Math.max(1, runway.offsetHeight - window.innerHeight);
+      const runwayTop = window.scrollY + rect.top;
+      const targetY = runwayTop + (clampedIdx / Math.max(1, count - 1)) * scrollSpan;
+
+      const lenis = (window as any).__lenis;
+      if (lenis) {
+        lenis.scrollTo(targetY, { duration: 0.85 });
+      } else {
+        window.scrollTo({ top: targetY, behavior: "smooth" });
       }
     },
+    [count]
+  );
+
+  // Core 120fps spring physics & GPU paint loop
+  const engine = useRef({
     paint: (_now: number) => {},
     wake: () => {},
     park: () => {},
-    armAuto: () => {},
-    goAbsolute: (_targetIdx: number) => {},
-    goItem: (_itemIdx: number) => {},
   });
 
   useEffect(() => {
     const isPermitted = () => simRef.current.inView && simRef.current.tabOn;
 
-    const introAlpha = (now: number, staggerDelay: number) => {
+    const introAlpha = (now: number, delaySec: number) => {
       const s = simRef.current;
       if (s.introAt === -Infinity) return 1;
       if (s.introAt === null) return s.reduce ? 1 : 0;
-      return introEase(((now - s.introAt) / 1000 - staggerDelay) / 0.85);
+      return introEase(((now - s.introAt) / 1000 - delaySec) / 0.85);
     };
 
     const paint = (now: number) => {
       const s = simRef.current;
       const d = dimsRef.current;
-      const { lo: rLo, hi: rHi } = rangeRef.current;
       const pos = s.pos;
-      const offsets = computeDynamicOffsets(pos, rLo, rHi, d.rh, d.fh, GAP);
-      const stretch = !s.reduce ? Math.min(Math.abs(s.vel) * 0.014, 0.08) : 0;
+      const offsets = computeDynamicOffsets(pos, 0, count - 1, d.rh, d.fh, GAP);
+      const stretch = !s.reduce ? Math.min(Math.abs(s.vel) * 0.014, 0.07) : 0;
       const visible = isPermitted() && !lightboxRef.current;
 
-      cardsMapRef.current.forEach((card, slot) => {
-        if (slot < rLo || slot > rHi || offsets[slot] === undefined) return;
-        const t = focusBlend(slot, pos);
+      SLIDES.forEach((slide, idx) => {
+        const card = cardsMapRef.current.get(idx);
+        if (!card || offsets[idx] === undefined) return;
+
+        const t = focusBlend(idx, pos);
         const w = lerp(d.rw, d.fw, t);
         const h = lerp(d.rh, d.fh, t);
-        const a = introAlpha(now, Math.min(6, Math.abs(Math.round(slot - pos))) * 0.075);
-        const yPos = offsets[slot] + (1 - a) * d.boxH * 0.35;
+        const a = introAlpha(now, idx * 0.07);
+        const yPos = offsets[idx] + (1 - a) * d.boxH * 0.35;
         const insetX = (d.boxW - w) / 2;
         const insetY = (d.boxH - h) / 2 + ((1 - a) * h) / 2;
 
@@ -285,9 +304,11 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         card.shell.style.clipPath = `inset(${insetY}px ${insetX}px round ${RADIUS}px)`;
 
         if (card.media) {
-          const diff = clamp(slot - pos, -2.5, 2.5);
-          const scaleBase = lerp(1.07, 1, t);
-          card.media.style.transform = `translate3d(-50%, calc(-50% + ${-diff * d.boxH * 0.07 * PARALLAX}px), 0) scale(${scaleBase}, ${
+          const diff = clamp(idx - pos, -2.5, 2.5);
+          const parallaxShift =
+            slide.type === "graphic" ? 0 : -diff * d.boxH * 0.06;
+          const scaleBase = slide.type === "graphic" ? lerp(1.04, 1, t) : lerp(1.07, 1, t);
+          card.media.style.transform = `translate3d(-50%, calc(-50% + ${parallaxShift}px), 0) scale(${scaleBase}, ${
             scaleBase * (1 + stretch)
           })`;
         }
@@ -304,7 +325,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         const activeFlag = t > 0.5 ? "1" : "0";
         if (card.shell.dataset.on !== activeFlag) {
           card.shell.dataset.on = activeFlag;
-          if (s.hoverSlot === slot && bubbleTextRef.current) {
+          if (s.hoverSlot === idx && bubbleTextRef.current) {
             bubbleTextRef.current.textContent = activeFlag === "1" ? "Expand" : "Focus";
           }
         }
@@ -319,31 +340,30 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         }
       });
 
-      // Left index stack scaling + crossfade (hidden on mobile where bottom controls take over cleanly)
+      // Left vertical typographic navigation stack (clean & uncluttered)
       if (!d.isMobile) {
-        const restSize = 12;
-        const focusSize = 21;
-        const leading = 1.5;
+        const restSize = 13;
+        const focusSize = 24;
+        const leading = 1.65;
         const restH = restSize * leading;
         const focusH = focusSize * leading;
         const ratio = restSize / focusSize;
 
         const blends: number[] = [];
-        let totalHeight = 0;
+        let totalH = 0;
         for (let idx = 0; idx < count; idx++) {
-          const b = smoothstep(1 - wrappedDist(idx, pos, count));
+          const b = focusBlend(idx, pos);
           blends.push(b);
-          totalHeight += lerp(restH, focusH, b);
+          totalH += lerp(restH, focusH, b);
         }
 
-        // Shift the 4 index rows cleanly centered slightly above midpoint to leave room for editorial caption below
-        let cursorY = -totalHeight / 2 - 64;
+        let cursorY = -totalH / 2;
         for (let idx = 0; idx < count; idx++) {
           const b = blends[idx];
           const rowH = lerp(restH, focusH, b);
           const row = rowsMapRef.current.get(idx);
           if (row) {
-            const a = introAlpha(now, 0.1 + idx * 0.045);
+            const a = introAlpha(now, 0.08 + idx * 0.05);
             const slideX = (1 - a) * -8;
             row.el.style.height = `${rowH}px`;
             row.el.style.transform = `translate3d(${slideX}px, ${d.cy + cursorY}px, 0)`;
@@ -357,26 +377,6 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
       }
     };
 
-    const clearAuto = () => {
-      const s = simRef.current;
-      if (s.autoTimer) {
-        window.clearTimeout(s.autoTimer);
-        s.autoTimer = 0;
-      }
-    };
-
-    const armAuto = () => {
-      const s = simRef.current;
-      clearAuto();
-      if (!isPermitted() || s.hoverStage || lightboxRef.current || s.drag || s.reduce) return;
-      s.autoTimer = window.setTimeout(() => {
-        s.autoTimer = 0;
-        if (!isPermitted()) return;
-        s.target = Math.round(s.target) + 1;
-        wake();
-      }, 5500);
-    };
-
     const tick = (now: number) => {
       const s = simRef.current;
       s.raf = 0;
@@ -386,35 +386,25 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
       const dt = clamp((now - s.last) / 1000, 0, 1 / 30);
       s.last = now;
 
-      if (!s.drag) {
-        s.target = Math.round(s.target);
-        if (s.reduce) {
-          s.pos = s.target;
-          s.vel = 0;
-        } else {
-          const damp = 2 * Math.sqrt(STIFFNESS) * 0.92;
-          s.vel += (STIFFNESS * (s.target - s.pos) - damp * s.vel) * dt;
-          s.pos += s.vel * dt;
-        }
+      if (s.reduce) {
+        s.pos = s.target;
+        s.vel = 0;
+      } else {
+        const damp = 2 * Math.sqrt(STIFFNESS) * 0.92;
+        s.vel += (STIFFNESS * (s.target - s.pos) - damp * s.vel) * dt;
+        s.pos += s.vel * dt;
       }
 
       paint(now);
 
-      const snappedFloor = Math.floor(s.pos + 1e-4);
-      if (snappedFloor !== centerRef.current) {
-        centerRef.current = snappedFloor;
-        setRenderedCenter(snappedFloor);
-      }
+      const snapped = clamp(Math.round(s.pos), 0, count - 1);
+      setActiveIndex((prev) => (prev === snapped ? prev : snapped));
 
-      const activeNorm = wrapMod(Math.round(s.pos), count);
-      setActiveDisplayIndex((prev) => (prev === activeNorm ? prev : activeNorm));
-
-      const introDone = s.introAt === -Infinity || now - s.introAt > 1800;
-      if (!s.drag && Math.abs(s.target - s.pos) < 5e-4 && Math.abs(s.vel) < 0.002 && introDone) {
+      const introDone = s.introAt === -Infinity || now - s.introAt > 1200;
+      if (Math.abs(s.target - s.pos) < 5e-4 && Math.abs(s.vel) < 0.002 && introDone) {
         s.pos = s.target;
         s.vel = 0;
         paint(now);
-        armAuto();
       } else {
         s.raf = requestAnimationFrame(tick);
       }
@@ -422,7 +412,6 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
 
     const wake = () => {
       const s = simRef.current;
-      clearAuto();
       if (isPermitted() && !s.raf) {
         s.last = performance.now();
         s.raf = requestAnimationFrame(tick);
@@ -435,45 +424,52 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         cancelAnimationFrame(s.raf);
         s.raf = 0;
       }
-      s.drag = null;
       s.vel = 0;
-      s.target = Math.round(s.pos);
-      clearAuto();
       cardsMapRef.current.forEach((card) => {
         if (card.video && !card.video.paused) card.video.pause();
       });
     };
 
-    const goAbsolute = (targetSlot: number) => {
-      simRef.current.target = targetSlot;
-      wake();
-    };
-
-    const goItem = (itemIdx: number) => {
-      const currentTarget = Math.round(simRef.current.target);
-      const shortestDelta = Math.round(wrapMod(itemIdx - currentTarget + count / 2, count) - count / 2);
-      goAbsolute(currentTarget + shortestDelta);
-    };
-
-    engine.current = { permitted: isPermitted, clearAuto, paint, wake, park, armAuto, goAbsolute, goItem };
+    engine.current = { paint, wake, park };
   }, [count]);
 
-  // Intersection, visibilitychange, and reduced motion observers
+  // Synchronize scroll progress naturally along the sticky runway -> spring target
+  useEffect(() => {
+    const syncFromScroll = () => {
+      const runway = runwayRef.current;
+      if (!runway) return;
+      const rect = runway.getBoundingClientRect();
+      const scrollSpan = Math.max(1, runway.offsetHeight - window.innerHeight);
+      const progress = clamp(-rect.top / scrollSpan, 0, 1);
+      simRef.current.target = progress * (count - 1);
+      engine.current.wake();
+    };
+
+    syncFromScroll();
+    window.addEventListener("scroll", syncFromScroll, { passive: true });
+    return () => window.removeEventListener("scroll", syncFromScroll);
+  }, [count]);
+
+  // Auto-pop-up trigger on the 100vh sticky stage (fires immediately on scroll entry)
   useEffect(() => {
     const el = stageRef.current;
     const s = simRef.current;
     if (!el) return;
 
-    const syncState = () => (engine.current.permitted() ? engine.current.wake() : engine.current.park());
+    const sync = () => (s.inView && s.tabOn ? engine.current.wake() : engine.current.park());
 
     let io: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== "undefined") {
       io = new IntersectionObserver(
         (entries) => {
-          s.inView = entries.some((e) => e.isIntersecting);
-          syncState();
+          const intersecting = entries.some((e) => e.isIntersecting);
+          s.inView = intersecting;
+          if (intersecting && s.introAt === null) {
+            s.introAt = s.reduce ? -Infinity : performance.now();
+          }
+          sync();
         },
-        { threshold: 0.05 }
+        { threshold: 0.04 }
       );
       io.observe(el);
     } else {
@@ -482,22 +478,25 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
 
     const onVis = () => {
       s.tabOn = document.visibilityState !== "hidden";
-      syncState();
+      sync();
     };
     document.addEventListener("visibilitychange", onVis);
 
-    const mq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const mq =
+      typeof window !== "undefined" && window.matchMedia
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
     const onMotion = () => {
       s.reduce = Boolean(mq?.matches);
-      if (s.reduce && s.introAt === null) s.introAt = -Infinity;
+      if (s.reduce) s.introAt = -Infinity;
       engine.current.paint(performance.now());
-      syncState();
+      sync();
     };
     s.reduce = Boolean(mq?.matches);
     mq?.addEventListener?.("change", onMotion);
 
     engine.current.paint(performance.now());
-    syncState();
+    sync();
 
     return () => {
       io?.disconnect();
@@ -507,10 +506,10 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     };
   }, []);
 
-  // Repaint on bounds/range change
+  // Repaint on bounds resize
   useEffect(() => {
     engine.current.paint(performance.now());
-  }, [bounds, renderedCenter]);
+  }, [bounds]);
 
   const setBubbleHover = useCallback((show: boolean) => {
     const stage = stageRef.current;
@@ -519,29 +518,29 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     if (bubble) bubble.dataset.on = show ? "1" : "0";
   }, []);
 
-  const openLightboxForSlot = useCallback((slot: number) => {
-    const s = simRef.current;
-    const itemIdx = wrapMod(slot, count);
-    const nearestSlot = Math.round(s.pos);
-    if (slot !== nearestSlot) {
-      engine.current.goAbsolute(slot);
-      return;
-    }
-
-    const card = cardsMapRef.current.get(slot);
-    let from: LightboxOriginRect | null = null;
-    if (card?.shell) {
-      const r = card.shell.getBoundingClientRect();
-      if (r.width > 0) {
-        from = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width };
+  const handleCardClick = useCallback(
+    (idx: number) => {
+      const currentNearest = clamp(Math.round(simRef.current.pos), 0, count - 1);
+      if (idx !== currentNearest) {
+        scrollToSlide(idx);
+        return;
       }
-    }
-    engine.current.clearAuto();
-    setBubbleHover(false);
-    setLightbox({ index: itemIdx, from });
-  }, [count, setBubbleHover]);
 
-  // Drag vertical stack gestures (only captures vertical drag inside the stage cleanly)
+      const card = cardsMapRef.current.get(idx);
+      let from: LightboxOriginRect | null = null;
+      if (card?.shell) {
+        const r = card.shell.getBoundingClientRect();
+        if (r.width > 0) {
+          from = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width };
+        }
+      }
+      setBubbleHover(false);
+      setLightbox({ index: idx, from });
+    },
+    [count, scrollToSlide, setBubbleHover]
+  );
+
+  // Smooth touch/pointer vertical drag scrolls the sticky runway natively without trapping
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button")) return;
@@ -549,7 +548,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     const s = simRef.current;
     const stage = stageRef.current;
     s.suppressClick = false;
-    s.drag = { id: e.pointerId, y0: e.clientY, p0: s.pos, moved: false, trail: [[performance.now(), s.pos]] };
+    s.drag = { id: e.pointerId, y0: e.clientY, scrollY0: window.scrollY, moved: false };
 
     const onMove = (ev: PointerEvent) => {
       const drag = s.drag;
@@ -562,30 +561,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         if (stage) stage.dataset.drag = "1";
         setBubbleHover(false);
       }
-
-      const d = dimsRef.current;
-      const stepPx = Math.max(40, (d.fh + d.rh) / 2 + GAP);
-      const nextPos = drag.p0 - dy / stepPx;
-      const now = performance.now();
-      drag.trail.push([now, nextPos]);
-      while (drag.trail.length > 2 && now - drag.trail[0][0] > 110) {
-        drag.trail.shift();
-      }
-      const [t0, p0] = drag.trail[0];
-      const dt = Math.max(0.008, (now - t0) / 1000);
-      s.vel = clamp((nextPos - p0) / dt, -8, 8);
-      s.pos = nextPos;
-      s.target = nextPos;
-
-      const snappedFloor = Math.floor(s.pos + 1e-4);
-      if (snappedFloor !== centerRef.current) {
-        centerRef.current = snappedFloor;
-        setRenderedCenter(snappedFloor);
-      }
-      const activeNorm = wrapMod(Math.round(s.pos), count);
-      setActiveDisplayIndex((prev) => (prev === activeNorm ? prev : activeNorm));
-
-      engine.current.paint(now);
+      window.scrollTo({ top: drag.scrollY0 - dy * 1.35, behavior: "instant" as ScrollBehavior });
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -596,11 +572,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-
       if (drag.moved) {
-        const projected = s.pos + rubberband(Math.abs(s.vel) * 0.14) * Math.sign(s.vel);
-        s.target = Math.round(projected);
-        engine.current.wake();
         requestAnimationFrame(() => {
           s.suppressClick = false;
         });
@@ -620,53 +592,37 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     bubble.style.transform = `translate3d(${e.clientX - rect.left}px, ${e.clientY - rect.top}px, 0)`;
   };
 
-  const handleStageKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
-      e.preventDefault();
-      engine.current.goAbsolute(Math.round(simRef.current.target) + 1);
-    } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
-      e.preventDefault();
-      engine.current.goAbsolute(Math.round(simRef.current.target) - 1);
-    } else if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      openLightboxForSlot(Math.round(simRef.current.pos));
-    }
-  };
-
-  // Lightbox step / close handlers
-  const handleLightboxStep = useCallback((delta: number) => {
-    setLightbox((prev) => (prev ? { index: wrapMod(prev.index + delta, count), from: null } : null));
-    engine.current.goAbsolute(Math.round(simRef.current.target) + delta);
-  }, [count]);
-
-  const handleLightboxClose = useCallback(() => {
-    setLightbox(null);
-    engine.current.wake();
-  }, []);
-
-  const slots: number[] = [];
-  for (let s = lo; s <= hi; s++) slots.push(s);
-
-  const activeItem = SLIDES[activeDisplayIndex];
+  const handleLightboxStep = useCallback(
+    (delta: number) => {
+      setLightbox((prev) => {
+        if (!prev) return null;
+        const nextIdx = wrapMod(prev.index + delta, count);
+        scrollToSlide(nextIdx);
+        return { index: nextIdx, from: null };
+      });
+    },
+    [count, scrollToSlide]
+  );
 
   return (
     <section
       id="how-it-works"
-      className="relative w-full py-12 sm:py-20 bg-transparent select-none overflow-hidden"
+      ref={runwayRef}
+      className="relative w-full h-[250vh] bg-transparent select-none"
       style={{ isolation: "isolate" }}
     >
       <style>{`
-        .${scopeClass} { cursor: grab; }
+        .${scopeClass} { outline: none; cursor: default; }
+        .${scopeClass}:focus, .${scopeClass}:focus-visible { outline: none; }
         .${scopeClass}[data-drag="1"] { cursor: grabbing; }
         .${scopeClass} .${scopeClass}-shell {
-          transition: opacity 0.45s ease, transform 0.7s cubic-bezier(0.16, 0.84, 0.24, 1);
+          transition: opacity 0.45s ease, transform 0.65s cubic-bezier(0.16, 0.84, 0.24, 1);
           cursor: none;
         }
         @media (hover: none) and (pointer: coarse) {
           .${scopeClass} .${scopeClass}-shell { cursor: pointer; }
           .${scopeClass}-bubble { display: none; }
         }
-        .${scopeClass}[data-drag="1"] .${scopeClass}-shell { cursor: grabbing; }
         .${scopeClass}:not([data-drag="1"]) .${scopeClass}-shell:hover { transform: scale(${LIFT}); }
         .${scopeClass}[data-hover="1"]:not([data-drag="1"]) .${scopeClass}-shell:not(:hover) { opacity: ${DIM_OTHERS}; }
         .${scopeClass}-row {
@@ -687,9 +643,9 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         .${scopeClass}-row:focus-visible .${scopeClass}-nudge {
           transform: translateX(4px);
         }
-        .${scopeClass}-bubble { transition: transform 0.14s cubic-bezier(0.2, 0.7, 0.3, 1); }
+        .${scopeClass}-bubble { transition: transform 0.12s cubic-bezier(0.2, 0.7, 0.3, 1); }
         .${scopeClass}-pill {
-          transition: opacity 0.22s ease, transform 0.32s cubic-bezier(0.16, 0.84, 0.24, 1);
+          transition: opacity 0.22s ease, transform 0.3s cubic-bezier(0.16, 0.84, 0.24, 1);
           opacity: 0;
           transform: translate(-50%, -50%) scale(0.65);
         }
@@ -699,54 +655,52 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         }
       `}</style>
 
-      {/* Main CMS Vertical Gallery Interactive Container */}
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-10">
+      {/* Unboxed Full-Viewport Sticky Gallery Stage (seamlessly pops up & releases without scroll locks) */}
+      <div
+        ref={stageRef}
+        className={`${scopeClass} sticky top-0 h-screen w-full overflow-hidden`}
+        data-drag="0"
+        data-hover="0"
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerLeave={() => setBubbleHover(false)}
+      >
+        {/* Soft Vertical Edge Fade Mask so flanking frames melt effortlessly into Silk background */}
         <div
-          ref={stageRef}
-          className={`${scopeClass} relative w-full h-[540px] sm:h-[630px] lg:h-[670px] overflow-hidden touch-pan-y`}
-          tabIndex={0}
-          role="region"
-          aria-roledescription="vertical gallery"
-          aria-label="How Certify Works Vertical Gallery"
-          data-drag="0"
-          data-hover="0"
-          onPointerDown={handleStagePointerDown}
-          onPointerMove={handleStagePointerMove}
-          onPointerEnter={() => {
-            simRef.current.hoverStage = true;
-            engine.current.clearAuto();
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            maskImage:
+              "linear-gradient(to bottom, transparent 0%, black 11%, black 89%, transparent 100%)",
+            WebkitMaskImage:
+              "linear-gradient(to bottom, transparent 0%, black 11%, black 89%, transparent 100%)",
           }}
-          onPointerLeave={() => {
-            simRef.current.hoverStage = false;
-            setBubbleHover(false);
-            engine.current.armAuto();
-          }}
-          onKeyDown={handleStageKeyDown}
         >
-          {/* Floating Vertical Card Stack (with Parallax, Clip-Path Morph, & (1)..(4) Markers) */}
-          {slots.map((slot) => {
-            const itemIdx = wrapMod(slot, count);
-            const slide = SLIDES[itemIdx];
-            const marker = parenMarker(itemIdx);
+          {/* Floating Right Vertical Gallery Stack */}
+          {SLIDES.map((slide, idx) => {
+            const marker = parenMarker(idx);
+            const isGraphic = slide.type === "graphic";
 
             return (
               <div
-                key={slot}
+                key={slide.id}
                 ref={(el) => {
                   if (el) {
                     const part = <T extends HTMLElement>(name: string) =>
                       el.querySelector<T>(`[data-part="${name}"]`);
                     const mediaEl = part<HTMLElement>("media");
-                    cardsMapRef.current.set(slot, {
+                    cardsMapRef.current.set(idx, {
                       box: el,
                       shell: part<HTMLDivElement>("shell")!,
                       media: mediaEl,
-                      video: mediaEl && mediaEl.tagName === "VIDEO" ? (mediaEl as HTMLVideoElement) : null,
+                      video:
+                        mediaEl && mediaEl.tagName === "VIDEO"
+                          ? (mediaEl as HTMLVideoElement)
+                          : null,
                       leftMarker: part<HTMLDivElement>("left"),
                       rightMarker: part<HTMLDivElement>("right"),
                     });
                   } else {
-                    cardsMapRef.current.delete(slot);
+                    cardsMapRef.current.delete(idx);
                   }
                 }}
                 style={{
@@ -756,11 +710,11 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                   width: boxW,
                   height: boxH,
                   opacity: 0,
-                  willChange: "transform",
+                  willChange: "transform, opacity",
                   pointerEvents: "none",
                 }}
               >
-                {/* Flanking Bottom-Right & Active Bottom-Left Index Markers */}
+                {/* Signature (1)..(4) Markers beside active bottom-left and flanking bottom-right */}
                 <div
                   data-part="left"
                   className="font-mono select-none"
@@ -796,36 +750,43 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                   {marker}
                 </div>
 
-                {/* Clipped Interactive Shell */}
+                {/* Clipped Smoothly Morphing Card Frame */}
                 <div
                   data-part="shell"
                   data-on="0"
                   role="button"
+                  tabIndex={0}
                   aria-label={`${slide.title} — ${slide.headline}`}
                   className={`${scopeClass}-shell`}
                   onPointerEnter={() => {
-                    simRef.current.hoverSlot = slot;
+                    simRef.current.hoverSlot = idx;
                     if (bubbleTextRef.current) {
-                      const isOn = cardsMapRef.current.get(slot)?.shell.dataset.on === "1";
+                      const isOn = cardsMapRef.current.get(idx)?.shell.dataset.on === "1";
                       bubbleTextRef.current.textContent = isOn ? "Expand" : "Focus";
                     }
                     setBubbleHover(true);
                   }}
                   onPointerLeave={() => {
-                    if (simRef.current.hoverSlot === slot) simRef.current.hoverSlot = null;
+                    if (simRef.current.hoverSlot === idx) simRef.current.hoverSlot = null;
                     setBubbleHover(false);
                   }}
                   onClick={() => {
-                    if (!simRef.current.suppressClick) openLightboxForSlot(slot);
+                    if (!simRef.current.suppressClick) handleCardClick(idx);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleCardClick(idx);
+                    }
                   }}
                   style={{
                     position: "absolute",
                     inset: 0,
                     overflow: "hidden",
-                    background: CARD_FILL,
+                    background: isGraphic ? "#FEFCF8" : CARD_FILL,
                     clipPath: "inset(50% 50%)",
                     pointerEvents: "auto",
-                    boxShadow: "0 24px 60px -16px rgba(0, 0, 0, 0.85)",
+                    boxShadow: "0 24px 60px -18px rgba(0, 0, 0, 0.85)",
                   }}
                 >
                   {slide.type === "video" && slide.videoSrc ? (
@@ -842,7 +803,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                         left: "50%",
                         top: "50%",
                         width: boxW,
-                        height: boxH * (1 + 0.32 * PARALLAX),
+                        height: boxH * 1.1,
                         objectFit: "cover",
                         pointerEvents: "none",
                       }}
@@ -864,7 +825,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                         left: "50%",
                         top: "50%",
                         width: boxW,
-                        height: boxH * (1 + 0.32 * PARALLAX),
+                        height: boxH,
                         objectFit: "cover",
                         pointerEvents: "none",
                         display: "block",
@@ -875,215 +836,139 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
               </div>
             );
           })}
+        </div>
 
-          {/* Left Desktop Editorial Index Stack */}
-          {!isMobile && (
-            <div aria-label="Slide index">
-              {SLIDES.map((slide, idx) => (
+        {/* Clean Left Vertical Nav Stack (Zero clutter, zero box borders) */}
+        {!isMobile ? (
+          <nav aria-label="How It Works Slide Navigation">
+            {SLIDES.map((slide, idx) => (
+              <button
+                key={slide.id}
+                type="button"
+                className={`${scopeClass}-row`}
+                aria-label={slide.title}
+                ref={(el) => {
+                  if (el) {
+                    const part = <T extends HTMLElement>(name: string) =>
+                      el.querySelector<T>(`[data-part="${name}"]`)!;
+                    rowsMapRef.current.set(idx, {
+                      el,
+                      scale: part<HTMLSpanElement>("scale"),
+                      rest: part<HTMLSpanElement>("rest"),
+                      focus: part<HTMLSpanElement>("focus"),
+                    });
+                  } else {
+                    rowsMapRef.current.delete(idx);
+                  }
+                }}
+                onClick={() => scrollToSlide(idx)}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: navInset,
+                  height: 36,
+                  display: "flex",
+                  alignItems: "center",
+                  opacity: 0,
+                  maxWidth: `${Math.max(160, stackX - boxW / 2 - navInset - 28)}px`,
+                  zIndex: 20,
+                }}
+              >
+                <span className={`${scopeClass}-nudge`}>
+                  <span
+                    data-part="scale"
+                    style={{
+                      display: "inline-block",
+                      position: "relative",
+                      transformOrigin: "left center",
+                    }}
+                  >
+                    <span
+                      data-part="rest"
+                      className="font-mono uppercase tracking-[0.12em]"
+                      style={{
+                        display: "block",
+                        fontSize: 24,
+                        lineHeight: 1,
+                        fontWeight: 400,
+                        color: MUTED,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {slide.title}
+                    </span>
+                    <span
+                      data-part="focus"
+                      aria-hidden="true"
+                      className="font-mono uppercase tracking-[0.1em]"
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        fontSize: 24,
+                        lineHeight: 1,
+                        fontWeight: 700,
+                        color: INK,
+                        whiteSpace: "nowrap",
+                        opacity: 0,
+                      }}
+                    >
+                      {slide.title}
+                    </span>
+                  </span>
+                </span>
+              </button>
+            ))}
+          </nav>
+        ) : (
+          /* Clean Mobile Top Nav Pills (< 900px) */
+          <div className="absolute top-20 inset-x-4 z-20 flex items-center justify-center gap-2 flex-wrap">
+            {SLIDES.map((slide, idx) => {
+              const isCur = activeIndex === idx;
+              return (
                 <button
                   key={slide.id}
                   type="button"
-                  className={`${scopeClass}-row`}
-                  aria-label={slide.title}
-                  ref={(el) => {
-                    if (el) {
-                      const part = <T extends HTMLElement>(name: string) =>
-                        el.querySelector<T>(`[data-part="${name}"]`)!;
-                      rowsMapRef.current.set(idx, {
-                        el,
-                        scale: part<HTMLSpanElement>("scale"),
-                        rest: part<HTMLSpanElement>("rest"),
-                        focus: part<HTMLSpanElement>("focus"),
-                      });
-                    } else {
-                      rowsMapRef.current.delete(idx);
-                    }
-                  }}
-                  onClick={() => engine.current.goItem(idx)}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: sideInset,
-                    height: 31,
-                    display: "flex",
-                    alignItems: "center",
-                    opacity: 0,
-                    maxWidth: `calc(${stackX}% - ${boxW / 2 + sideInset + 16}px)`,
-                  }}
-                >
-                  <span className={`${scopeClass}-nudge`}>
-                    <span
-                      data-part="scale"
-                      style={{
-                        display: "inline-block",
-                        position: "relative",
-                        transformOrigin: "left center",
-                      }}
-                    >
-                      <span
-                        data-part="rest"
-                        className="font-mono uppercase tracking-[0.12em]"
-                        style={{
-                          display: "block",
-                          fontSize: 21,
-                          lineHeight: 1,
-                          fontWeight: 400,
-                          color: MUTED,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {slide.title}
-                      </span>
-                      <span
-                        data-part="focus"
-                        aria-hidden="true"
-                        className="font-mono uppercase tracking-[0.1em]"
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          left: 0,
-                          fontSize: 21,
-                          lineHeight: 1,
-                          fontWeight: 700,
-                          color: INK,
-                          whiteSpace: "nowrap",
-                          opacity: 0,
-                        }}
-                      >
-                        {slide.title}
-                      </span>
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Bottom-Left Fixed Editorial Details & Step Controls (Desktop) */}
-          {!isMobile && (
-            <div
-              className="absolute z-20 flex flex-col justify-end pointer-events-none"
-              style={{
-                left: sideInset,
-                bottom: 24,
-                width: `calc(${stackX}% - ${boxW / 2 + sideInset + 24}px)`,
-              }}
-            >
-              <div className="h-[156px] flex items-end overflow-hidden">
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={activeDisplayIndex}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                    className="w-full"
-                  >
-                    <div className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#E6CAA4] mb-1.5">
-                      {activeItem.number} / {padTwo(count)}
-                    </div>
-                    <h3 className="font-['Newsreader',Georgia,serif] text-[22px] lg:text-[25px] text-[#FEF5E5] font-normal leading-[1.18] mb-1.5">
-                      {activeItem.headline}
-                    </h3>
-                    <p className="font-['Inter',sans-serif] text-[12.5px] text-zinc-400 leading-relaxed">
-                      {activeItem.supporting}
-                    </p>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-
-              <div className="mt-3 flex items-center gap-2 pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={() => engine.current.goAbsolute(Math.round(simRef.current.target) - 1)}
-                  aria-label="Previous slide"
-                  className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <ChevronUp className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => engine.current.goAbsolute(Math.round(simRef.current.target) + 1)}
-                  aria-label="Next slide"
-                  className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500 ml-1">
-                  Drag or click frame
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Floating Custom Cursor Pill ("Expand" / "Focus") */}
-          <div
-            ref={bubbleRef}
-            className={`${scopeClass}-bubble`}
-            data-on="0"
-            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 30 }}
-          >
-            <div
-              className={`${scopeClass}-pill font-mono uppercase tracking-[0.12em] font-semibold`}
-              style={{
-                position: "absolute",
-                left: 0,
-                top: 0,
-                padding: "7px 12px",
-                borderRadius: 999,
-                background: ACCENT,
-                color: "#0B0B0E",
-                fontSize: 10,
-                lineHeight: 1,
-                whiteSpace: "nowrap",
-                boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
-              }}
-            >
-              <span ref={bubbleTextRef}>Expand</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Clean Compact Mobile Caption & Controls Below Stack (< 768px) */}
-        {isMobile && (
-          <div className="mt-4 text-center px-2">
-            <div className="h-[118px] flex items-start justify-center overflow-hidden">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeDisplayIndex}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22 }}
-                  className="w-full"
-                >
-                  <div className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#E6CAA4] mb-1">
-                    {activeItem.eyebrow} / {activeItem.number} — {padTwo(count)}
-                  </div>
-                  <h3 className="font-['Newsreader',Georgia,serif] text-xl text-[#FEF5E5] font-normal leading-snug mb-1">
-                    {activeItem.headline}
-                  </h3>
-                  <p className="font-['Inter',sans-serif] text-xs text-zinc-400 leading-relaxed">
-                    {activeItem.supporting}
-                  </p>
-                </motion.div>
-              </AnimatePresence>
-            </div>
-            <div className="mt-2 flex items-center justify-center gap-2">
-              {SLIDES.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => engine.current.goItem(idx)}
-                  aria-label={`Jump to ${s.title}`}
-                  className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                    activeDisplayIndex === idx ? "w-6 bg-[#E6CAA4]" : "w-1.5 bg-white/25"
+                  onClick={() => scrollToSlide(idx)}
+                  className={`px-2.5 py-1 rounded-full font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                    isCur
+                      ? "bg-[#FEF5E5] text-[#0B0B0E] font-semibold"
+                      : "bg-white/[0.06] text-zinc-400 border border-white/[0.08]"
                   }`}
-                />
-              ))}
-            </div>
+                >
+                  {slide.title}
+                </button>
+              );
+            })}
           </div>
         )}
+
+        {/* Custom Cursor Pill Bubble ("Expand" / "Focus") */}
+        <div
+          ref={bubbleRef}
+          className={`${scopeClass}-bubble`}
+          data-on="0"
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 30 }}
+        >
+          <div
+            className={`${scopeClass}-pill font-mono uppercase tracking-[0.12em] font-semibold`}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              padding: "7px 12px",
+              borderRadius: 999,
+              background: ACCENT,
+              color: "#0B0B0E",
+              fontSize: 10,
+              lineHeight: 1,
+              whiteSpace: "nowrap",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            <span ref={bubbleTextRef}>Expand</span>
+          </div>
+        </div>
       </div>
 
       {/* Fullscreen Portal Lightbox Viewer */}
@@ -1095,7 +980,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                 items={SLIDES}
                 index={lightbox.index}
                 from={lightbox.from}
-                onClose={handleLightboxClose}
+                onClose={() => setLightbox(null)}
                 onStep={handleLightboxStep}
               />
             )}
@@ -1143,7 +1028,7 @@ const LightboxModal: React.FC<LightboxModalProps> = ({ items, index, from, onClo
   }, [onClose, onStep]);
 
   const narrow = viewport.w < 640;
-  const targetW = Math.min(viewport.w * (narrow ? 0.92 : 0.72), viewport.h * 0.62 * FOCUS_RATIO);
+  const targetW = Math.min(viewport.w * (narrow ? 0.92 : 0.74), viewport.h * 0.62 * FOCUS_RATIO);
   const targetH = targetW / FOCUS_RATIO;
   const left = (viewport.w - targetW) / 2;
   const top = (viewport.h - targetH) / 2 - viewport.h * 0.04;
@@ -1196,7 +1081,7 @@ const LightboxModal: React.FC<LightboxModalProps> = ({ items, index, from, onClo
           height: targetH,
           overflow: "hidden",
           borderRadius: RADIUS,
-          background: CARD_FILL,
+          background: item.type === "graphic" ? "#FEFCF8" : CARD_FILL,
           border: "1px solid rgba(255, 255, 255, 0.1)",
           cursor: total > 1 ? "e-resize" : "default",
           transformOrigin: "50% 50%",
