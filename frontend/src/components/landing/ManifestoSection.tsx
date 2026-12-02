@@ -30,27 +30,27 @@ export const ManifestoSection: React.FC<ManifestoSectionProps> = ({ isPreloaderA
       gsap.set(".manifesto-phrase-3", { opacity: 0, scale: 0.97, y: 26, filter: "blur(8px)" });
       gsap.set(".manifesto-line", { opacity: 0, y: 24, filter: "blur(6px)" });
 
-      // Generous, weighted narrative scroll timeline coordinated with Lenis ticker
+      // Narrative scroll timeline coordinated smoothly with Lenis ticker
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: section,
           pin: true,
           start: "top top",
-          end: "+=1350",
-          scrub: 0.65,
+          end: "+=980",
+          scrub: 0.45,
           anticipatePin: 1,
         },
       });
 
-      // Stage 1: Reading pause on "Watching lectures is not proof."
-      tl.to({}, { duration: 0.35 })
+      // Stage 1: Brief beat on "Watching lectures is not proof."
+      tl.to({}, { duration: 0.14 })
         // Stage 2: Phrase 1 gracefully lifts and dissolves with soft blur
         .to(".manifesto-phrase-1", {
           opacity: 0,
           scale: 0.96,
           y: -38,
           filter: "blur(8px)",
-          duration: 0.75,
+          duration: 0.7,
           ease: "power2.inOut",
         })
         // Stage 3: Phrase 2 ("Understanding is.") blooms into the exact same central focal spot
@@ -77,20 +77,20 @@ export const ManifestoSection: React.FC<ManifestoSectionProps> = ({ isPreloaderA
             opacity: 1,
             y: 0,
             stagger: 0.035,
-            duration: 0.85,
+            duration: 0.8,
             ease: "power3.out",
           },
           "<"
         )
-        // Focal resting zone so the user absorbs the core insight
-        .to({}, { duration: 0.55 })
+        // Brief focal beat before lifting into Phrase 3
+        .to({}, { duration: 0.24 })
         // Stage 4: Phrase 2 gracefully lifts and dissolves completely
         .to(".manifesto-phrase-2", {
           opacity: 0,
           scale: 0.96,
           y: -38,
           filter: "blur(8px)",
-          duration: 0.75,
+          duration: 0.7,
           ease: "power2.inOut",
         })
         // Stage 5: Phrase 3 ("Certify builds real...") rises into full brilliance
@@ -101,7 +101,7 @@ export const ManifestoSection: React.FC<ManifestoSectionProps> = ({ isPreloaderA
             scale: 1,
             y: 0,
             filter: "blur(0px)",
-            duration: 0.7,
+            duration: 0.65,
             ease: "power2.out",
           },
           "<0.15"
@@ -113,14 +113,14 @@ export const ManifestoSection: React.FC<ManifestoSectionProps> = ({ isPreloaderA
             opacity: 1,
             y: 0,
             filter: "blur(0px)",
-            stagger: 0.09,
-            duration: 0.65,
+            stagger: 0.08,
+            duration: 0.6,
             ease: "power3.out",
           },
           "<0.1"
         )
-        // Final resting pause before smooth handoff to next section
-        .to({}, { duration: 0.5 });
+        // Smooth immediate release into the next section (zero hold-back)
+        .to({}, { duration: 0.08 });
     }, section);
 
     return () => {

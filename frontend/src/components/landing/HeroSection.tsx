@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { gsap, ScrollTrigger, prefersReducedMotion } from "../../motion/motionVocabulary.js";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { prefersReducedMotion } from "../../motion/motionVocabulary.js";
 import { StorySlideGap } from "./story/StorySlideGap.js";
 import { StorySlideSocraticMethod } from "./story/StorySlideSocraticMethod.js";
 
@@ -67,111 +68,75 @@ const SLIDES: SlideMeta[] = [
 
 export const HeroSection: React.FC<HeroSectionProps> = () => {
   const sectionRef = useRef<HTMLElement>(null);
-  const scrollTriggerRef = useRef<ScrollTrigger | null>(null);
 
   const [activeSlide, setActiveSlide] = useState<number>(0);
-  const [slideProgress, setSlideProgress] = useState<number>(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragOffset, setDragOffset] = useState<number>(0);
+  const [isInView, setIsInView] = useState(false);
+  const [isInteracting, setIsInteracting] = useState(false);
 
-  // References for the 2 embedded videos
   const video1Ref = useRef<HTMLVideoElement>(null);
   const video2Ref = useRef<HTMLVideoElement>(null);
 
-  // Drag interaction tracking state
   const isDraggingRef = useRef(false);
-  const [isDragging, setIsDragging] = useState(false);
+  const didDragRef = useRef(false);
   const startXRef = useRef(0);
   const currentDragOffsetRef = useRef(0);
-  const [dragOffset, setDragOffset] = useState<number>(0);
 
-  // Synchronize video playback strictly with active slide index
+  const isReduced = prefersReducedMotion();
+
+  // Track viewport visibility for video playback & non-blocking keyboard focus
   useEffect(() => {
-    // Slide 01: Video 1 (Passive lesson watching)
-    if (activeSlide === 0) {
-      if (video1Ref.current && video1Ref.current.paused) {
-        video1Ref.current.play().catch(() => {});
-      }
-    } else {
-      if (video1Ref.current && !video1Ref.current.paused) {
-        video1Ref.current.pause();
-      }
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setIsInView(true);
+      return;
     }
 
-    // Slide 03: Video 2 (Practical coding & trial)
-    if (activeSlide === 2) {
-      if (video2Ref.current && video2Ref.current.paused) {
-        video2Ref.current.play().catch(() => {});
-      }
-    } else {
-      if (video2Ref.current && !video2Ref.current.paused) {
-        video2Ref.current.pause();
-      }
-    }
-  }, [activeSlide]);
-
-  // Set up GSAP ScrollTrigger coordinated with Lenis pinning
-  useEffect(() => {
-    const isReduced = prefersReducedMotion();
-    if (!sectionRef.current) return;
-
-    const ctx = gsap.context(() => {
-      const st = ScrollTrigger.create({
-        trigger: sectionRef.current,
-        pin: true,
-        start: "top top",
-        end: "+=1750",
-        scrub: isReduced ? false : 0.5,
-        anticipatePin: 1,
-        onUpdate: (self) => {
-          if (isDraggingRef.current) return;
-
-          const raw = self.progress; // 0.0 to 1.0
-          // Hold the final slide slightly before unpinning
-          const holdEnd = 0.88;
-          const maxIndex = SLIDES.length - 1;
-          let floatIndex = 0;
-          if (raw <= holdEnd) {
-            floatIndex = (raw / holdEnd) * maxIndex;
-          } else {
-            floatIndex = maxIndex;
-          }
-
-          setSlideProgress(floatIndex);
-          const snapped = Math.max(0, Math.min(maxIndex, Math.round(floatIndex)));
-          setActiveSlide(snapped);
-        },
-      });
-
-      scrollTriggerRef.current = st;
-    }, sectionRef);
-
-    return () => {
-      ctx.revert();
-    };
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setIsInView(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.2 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, []);
 
-  // Programmatic slide transition (clicking adjacent cards or dots)
+  // Synchronize video playback strictly with visibility + active slide index
+  useEffect(() => {
+    if (isInView && activeSlide === 0) {
+      video1Ref.current?.play().catch(() => {});
+    } else if (video1Ref.current && !video1Ref.current.paused) {
+      video1Ref.current.pause();
+    }
+
+    if (isInView && activeSlide === 2) {
+      video2Ref.current?.play().catch(() => {});
+    } else if (video2Ref.current && !video2Ref.current.paused) {
+      video2Ref.current.pause();
+    }
+  }, [activeSlide, isInView]);
+
   const goToSlide = useCallback((index: number) => {
-    const target = Math.max(0, Math.min(SLIDES.length - 1, index));
+    const target = ((index % SLIDES.length) + SLIDES.length) % SLIDES.length;
     setActiveSlide(target);
-    setSlideProgress(target);
-
-    const st = scrollTriggerRef.current;
-    if (st) {
-      const holdEnd = 0.88;
-      const progress = (target / (SLIDES.length - 1)) * holdEnd;
-      const targetScroll = st.start + progress * (st.end - st.start);
-
-      const lenis = (window as any).__lenis;
-      if (lenis) {
-        lenis.scrollTo(targetScroll, { duration: 0.5 });
-      } else {
-        window.scrollTo({ top: targetScroll, behavior: "smooth" });
-      }
-    }
   }, []);
 
-  // Keyboard navigation (ArrowLeft / ArrowRight)
+  // Gentle auto-advance only when visible & idle; pauses immediately on hover/drag
   useEffect(() => {
+    if (isReduced || !isInView || isInteracting || isDragging) return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [isReduced, isInView, isInteracting, isDragging]);
+
+  // Keyboard navigation only while section is visible in viewport
+  useEffect(() => {
+    if (!isInView) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") {
         goToSlide(activeSlide + 1);
@@ -181,22 +146,31 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeSlide, goToSlide]);
+  }, [activeSlide, goToSlide, isInView]);
 
-  // Pointer drag event handlers reproducing the Framer drag interaction
+  // Fluid 1:1 pointer drag handlers without scroll-jacking
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button")) return;
     isDraggingRef.current = true;
+    didDragRef.current = false;
     setIsDragging(true);
+    setIsInteracting(true);
     startXRef.current = e.clientX;
     currentDragOffsetRef.current = 0;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!isDraggingRef.current) return;
     const deltaX = e.clientX - startXRef.current;
+    if (Math.abs(deltaX) > 6) {
+      didDragRef.current = true;
+    }
     currentDragOffsetRef.current = deltaX;
     setDragOffset(deltaX);
   };
@@ -214,37 +188,51 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
     const deltaX = currentDragOffsetRef.current;
     setDragOffset(0);
 
-    // Threshold for snapping to previous or next slide
-    if (deltaX < -45 && activeSlide < SLIDES.length - 1) {
+    if (deltaX < -42) {
       goToSlide(activeSlide + 1);
-    } else if (deltaX > 45 && activeSlide > 0) {
+    } else if (deltaX > 42) {
       goToSlide(activeSlide - 1);
     }
+
+    // Clear didDrag flag cleanly on next frame so click suppression applies only to drag-release
+    requestAnimationFrame(() => {
+      didDragRef.current = false;
+    });
   };
 
   return (
     <section
       id="how-it-works"
       ref={sectionRef}
-      className="relative w-full h-screen bg-transparent select-none overflow-hidden"
+      onMouseEnter={() => setIsInteracting(true)}
+      onMouseLeave={() => setIsInteracting(false)}
+      className="relative w-full py-16 sm:py-24 bg-transparent select-none overflow-hidden"
       style={{ isolation: "isolate" }}
     >
-      {/* Pinned Gallery Stage */}
-      <div className="h-screen w-full flex flex-col items-center justify-center overflow-hidden px-4 sm:px-6 lg:px-8 pt-10 sm:pt-12 pb-3 sm:pb-4">
-        {/* Ambient Top Subtle Light Beam (preserves CERTIFY palette) */}
-        <div
-          className="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-[340px] pointer-events-none z-0 rounded-full blur-[120px] opacity-20"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(230, 202, 164, 0.16) 0%, rgba(206, 164, 242, 0.12) 45%, transparent 70%)",
-          }}
-          aria-hidden="true"
-        />
+      {/* Subtle Ambient Top Glow */}
+      <div
+        className="absolute -top-24 left-1/2 -translate-x-1/2 w-[720px] h-[320px] pointer-events-none z-0 rounded-full blur-[120px] opacity-20"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(230, 202, 164, 0.16) 0%, rgba(206, 164, 242, 0.12) 45%, transparent 70%)",
+        }}
+        aria-hidden="true"
+      />
 
-        {/* Top Right Helper Cue: "SCROLL / DRAG" exactly matching the Framer reference */}
-        <div className="absolute top-16 sm:top-20 right-5 sm:right-10 lg:right-14 z-30 flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.22em] text-[#CFC2B4]/60 pointer-events-none">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#E6CAA4] animate-pulse" />
-          <span>SCROLL / DRAG</span>
+      {/* Smooth Viewport Entrance Wrapper (Unpinned for seamless scroll entry/exit) */}
+      <motion.div
+        initial={isReduced ? false : { opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 w-full flex flex-col items-center justify-center px-4 sm:px-6 lg:px-8"
+      >
+        {/* Top Right Interaction Cue */}
+        <div className="w-full max-w-6xl flex justify-end mb-4 sm:mb-6 pointer-events-none">
+          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.22em] text-[#CFC2B4]/60">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E6CAA4]" />
+            <span>DRAG OR CLICK</span>
+          </div>
         </div>
 
         {/* 3D Perspective Gallery Stage */}
@@ -260,37 +248,31 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
             transformStyle: "preserve-3d",
           }}
         >
-          {/* Card Deck Container: Enlarged prominently with ~1.69 : 1 aspect ratio */}
+          {/* Card Deck Container (~1.69 : 1 aspect ratio) */}
           <div className="relative w-[92vw] sm:w-[540px] md:w-[600px] lg:w-[650px] h-[275px] sm:h-[325px] md:h-[360px] lg:h-[385px] flex items-center justify-center">
             {SLIDES.map((slide, index) => {
-              // Continuous float distance from active slide center
-              const diff = index - slideProgress - dragOffset / 350;
+              const diff = index - activeSlide - dragOffset / 340;
               const absDiff = Math.abs(diff);
               const sign = Math.sign(diff);
 
-              const isReduced = prefersReducedMotion();
-
-              // Calculate transforms replicating the Framer reference deck
               let translateX = 0;
               if (isReduced) {
                 translateX = diff * 105;
+              } else if (absDiff <= 1) {
+                translateX = sign * absDiff * 275;
+              } else if (absDiff <= 2) {
+                translateX = sign * (275 + (absDiff - 1) * 195);
               } else {
-                if (absDiff <= 1) {
-                  translateX = sign * absDiff * 275;
-                } else if (absDiff <= 2) {
-                  translateX = sign * (275 + (absDiff - 1) * 195);
-                } else {
-                  translateX = sign * (470 + (absDiff - 2) * 175);
-                }
+                translateX = sign * (470 + (absDiff - 2) * 175);
               }
 
               const translateZ = isReduced ? 0 : -absDiff * 130;
-              const rotateY = isReduced ? 0 : -sign * Math.min(absDiff * 32, 38);
+              const rotateY = isReduced ? 0 : -sign * Math.min(absDiff * 30, 36);
               const scale = isReduced
-                ? absDiff < 0.5 ? 1 : 0.85
-                : Math.max(0.65, 1 - absDiff * 0.1);
-              const blur = isReduced ? 0 : absDiff < 0.35 ? 0 : Math.min(10, (absDiff - 0.35) * 2.8);
-              const opacity = absDiff > 3.6 ? 0 : Math.max(0, 1 - Math.max(0, absDiff - 1.2) * 0.4);
+                ? absDiff < 0.5 ? 1 : 0.86
+                : Math.max(0.68, 1 - absDiff * 0.11);
+              const opacity = Math.max(0, 1 - Math.max(0, absDiff - 0.8) * 0.34);
+              const shadeOpacity = isReduced ? 0 : Math.min(0.52, absDiff * 0.24);
               const zIndex = Math.round(1000 - absDiff * 50);
 
               const isCurrent = activeSlide === index;
@@ -299,29 +281,29 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                 <div
                   key={slide.id}
                   onClick={() => {
-                    if (!isCurrent) goToSlide(index);
+                    if (!didDragRef.current && !isCurrent) {
+                      goToSlide(index);
+                    }
                   }}
-                  className={`absolute inset-0 rounded-lg sm:rounded-[10px] overflow-hidden border transition-shadow duration-300 ${
+                  className={`absolute inset-0 rounded-xl overflow-hidden border transition-colors duration-300 ${
                     isCurrent
-                      ? "border-white/20 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)]"
-                      : "border-white/[0.08] shadow-[0_16px_40px_rgba(0,0,0,0.7)] cursor-pointer"
+                      ? "border-white/20 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)]"
+                      : "border-white/[0.08] shadow-[0_14px_34px_rgba(0,0,0,0.65)] cursor-pointer"
                   }`}
                   style={{
                     transform: isReduced
                       ? `translate3d(${translateX}%, 0, 0) scale(${scale})`
                       : `translate3d(${translateX}px, 0, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
                     opacity,
-                    filter: blur > 0 ? `blur(${blur}px)` : "none",
                     zIndex,
                     transformStyle: "preserve-3d",
+                    willChange: "transform, opacity",
                     transition: isDragging
                       ? "none"
-                      : "transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease, filter 0.45s ease",
+                      : "transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease",
                   }}
                 >
-                  {/* Slide Content: Pure Media Panels (No text overlay inside media) */}
                   {slide.type === "video" ? (
-                    /* Video Panel (Slide 01 and Slide 03) */
                     <div className="relative w-full h-full bg-[#0D0D10] overflow-hidden select-none">
                       {slide.poster && (
                         <img
@@ -344,27 +326,35 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
                       />
                     </div>
                   ) : slide.id === 1 ? (
-                    /* Slide 02: THE GAP Kinetic Graphic */
                     <StorySlideGap isActive={isCurrent} />
                   ) : (
-                    /* Slide 04: THE SOLUTION Socratic Graphic */
                     <StorySlideSocraticMethod isActive={isCurrent} />
                   )}
+
+                  {/* GPU-friendly depth dimming on inactive side panels instead of heavy blur repaints */}
+                  <div
+                    className="absolute inset-0 bg-black pointer-events-none z-20"
+                    style={{
+                      opacity: shadeOpacity,
+                      transition: isDragging ? "none" : "opacity 0.45s ease",
+                    }}
+                    aria-hidden="true"
+                  />
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* Synchronized Editorial Caption Area (Positioned directly beneath the active center panel) */}
-        <div className="relative z-20 mt-4 sm:mt-5 w-full max-w-xl mx-auto text-center px-4 flex flex-col items-center justify-start shrink-0 min-h-[130px]">
+        {/* Synchronized Editorial Caption & Interactive Deck Navigation */}
+        <div className="relative z-20 mt-6 sm:mt-7 w-full max-w-xl mx-auto text-center px-4 flex flex-col items-center justify-start shrink-0 min-h-[145px]">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeSlide}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.22, ease: "easeOut" }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               className="flex flex-col items-center w-full"
             >
               {/* Eyebrow & Slide Counter */}
@@ -377,11 +367,14 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
               </div>
 
               {/* Editorial Headline */}
-              <h3 className="font-['Newsreader',Georgia,serif] text-xl sm:text-2xl md:text-[25px] font-normal leading-[1.2] text-[#FEF5E5] mb-1.5">
+              <h3 className="font-['Newsreader',Georgia,serif] text-xl sm:text-2xl md:text-[26px] font-normal leading-[1.2] text-[#FEF5E5] mb-1.5">
                 {activeSlide === 2 ? (
                   <>
                     Understanding begins{" "}
-                    <span className="italic text-[#CEA4F2]">when you try</span>.
+                    <span className="italic font-['Cormorant_Garamond',Georgia,serif] text-[#E6CAA4]">
+                      when you try
+                    </span>
+                    .
                   </>
                 ) : (
                   SLIDES[activeSlide].headline
@@ -389,30 +382,50 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
               </h3>
 
               {/* Short Supporting Description */}
-              <p className="text-[13px] sm:text-[14px] leading-relaxed text-[#CFC2B4] font-normal max-w-lg mb-2">
+              <p className="text-[13px] sm:text-[14px] leading-relaxed text-[#CFC2B4] font-normal max-w-lg mb-3">
                 {SLIDES[activeSlide].supporting}
               </p>
-
             </motion.div>
           </AnimatePresence>
 
-          {/* Discrete Slide Progress Dots matching Framer reference */}
-          <div className="flex items-center justify-center gap-1.5 mt-1.5">
-            {SLIDES.map((s, idx) => (
-              <button
-                key={s.id}
-                onClick={() => goToSlide(idx)}
-                className={`transition-all duration-200 cursor-pointer rounded-full ${
-                  activeSlide === idx
-                    ? "w-5 h-1 bg-[#FEF5E5]"
-                    : "w-1 h-1 bg-white/20 hover:bg-white/40"
-                }`}
-                aria-label={`Jump to slide ${s.number}`}
-              />
-            ))}
+          {/* Clean Prev / Dots / Next Controls */}
+          <div className="flex items-center justify-center gap-3 mt-1">
+            <button
+              type="button"
+              onClick={() => goToSlide(activeSlide - 1)}
+              aria-label="Previous slide"
+              className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="flex items-center justify-center gap-1.5">
+              {SLIDES.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => goToSlide(idx)}
+                  className={`transition-all duration-300 cursor-pointer rounded-full ${
+                    activeSlide === idx
+                      ? "w-6 h-1.5 bg-[#E6CAA4]"
+                      : "w-1.5 h-1.5 bg-white/20 hover:bg-white/40"
+                  }`}
+                  aria-label={`Jump to slide ${s.number}`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => goToSlide(activeSlide + 1)}
+              aria-label="Next slide"
+              className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
-      </div>
+      </motion.div>
     </section>
   );
 };
