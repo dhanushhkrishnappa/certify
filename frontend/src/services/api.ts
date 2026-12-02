@@ -263,6 +263,33 @@ export const api = {
     return res.json();
   },
 
+  async updateProfile(payload: {
+    fullName?: string;
+    dob?: string | null;
+    persona?: string | null;
+    primaryGoal?: string | null;
+    image?: string | null;
+    bio?: string | null;
+    timezone?: string | null;
+    language?: string | null;
+    onboardingCompleted?: boolean;
+  }): Promise<{ message: string; user: User }> {
+    const res = await fetch(`${API_BASE}/auth/profile`, {
+      method: "PUT",
+      headers: getHeaders(),
+      credentials: "include",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to update profile");
+    }
+    if (data.user) {
+      localStorage.setItem("certify_user", JSON.stringify(data.user));
+    }
+    return data;
+  },
+
   // ─── Courses ──────────────────────────────────────────────────────────────
 
   async listCourses(): Promise<{ courses: CourseCatalogItem[] }> {

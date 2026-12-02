@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { User, ProgressionTree, SkillsReport } from "../types/index.js";
 import { useTheme } from "../context/ThemeContext.js";
 import { api } from "../services/api.js";
+import { UserAvatar, readAndNormalizeAvatarFile } from "./common/UserAvatar.js";
 
 interface ProfileViewProps {
   user?: User | null;
@@ -9,6 +10,7 @@ interface ProfileViewProps {
   onNavigateCatalog?: () => void;
   onNavigateSettings?: () => void;
   onSelectCourse?: (slug: string) => void;
+  onUserUpdated?: (user: User) => void;
 }
 
 type ProfileTab = "courses" | "credentials" | "about";
@@ -29,12 +31,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onNavigateCatalog,
   onNavigateSettings,
   onSelectCourse,
+  onUserUpdated,
 }) => {
   const { isLight } = useTheme();
   const [activeTab, setActiveTab] = useState<ProfileTab>("courses");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isVerified, setIsVerified] = useState(user?.emailVerified ?? false);
   const [isResending, setIsResending] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const [progression, setProgression] = useState<ProgressionTree | null>(null);
   const [skillsReport, setSkillsReport] = useState<SkillsReport | null>(null);
@@ -93,6 +98,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       navigator.clipboard.writeText(window.location.href);
     }
     showToast("Profile link copied to clipboard");
+  };
+
+  const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setIsUploadingAvatar(true);
+    try {
+      const normalizedDataUrl = await readAndNormalizeAvatarFile(file);
+      const res = await api.updateProfile({ image: normalizedDataUrl });
+      if (res.user) {
+        onUserUpdated?.(res.user);
+      }
+      showToast("Profile photo updated across your account.");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to update profile photo.");
+    } finally {
+      setIsUploadingAvatar(false);
+    }
   };
 
   const enrolledCourses = progression
@@ -187,13 +211,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="px-6 sm:px-8 pb-6 relative">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-16 sm:-mt-20 mb-5">
             <div className="flex flex-col sm:flex-row sm:items-end gap-5">
-              <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border-4 shadow-xl shrink-0 bg-neutral-900 border-white dark:border-[#0e0e13]">
-                <img
-                  src={user?.image || "/user-avatar.jpg"}
-                  alt={learnerName}
-                  className="w-full h-full object-cover"
+              <div className="relative group w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border-4 shadow-xl shrink-0 bg-neutral-900 border-white dark:border-[#0e0e13]">
+                <UserAvatar user={user} alt={learnerName} className="w-full h-full" textClassName="text-4xl sm:text-5xl" />
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  className="hidden"
+                  onChange={handleAvatarFileSelected}
                 />
-                <span className="absolute bottom-1 right-2 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white dark:border-[#0e0e13]" />
+                <button
+                  type="button"
+                  disabled={isUploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
+                  title="Change profile photo"
+                  className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[11px] font-semibold gap-1 cursor-pointer disabled:opacity-60"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  <span>{isUploadingAvatar ? "Uploading..." : "Change photo"}</span>
+                </button>
+                <span className="absolute bottom-1 right-2 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white dark:border-[#0e0e13] pointer-events-none" />
               </div>
 
               <div className="space-y-1">

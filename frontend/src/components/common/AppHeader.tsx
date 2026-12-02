@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import type { User } from "../../types/index.js";
 import { UserProfileCard } from "./UserProfileCard.js";
+import { UserAvatar } from "./UserAvatar.js";
 import { useTheme } from "../../context/ThemeContext.js";
 import { SquishSwitch } from "./SquishSwitch.js";
 
@@ -257,11 +258,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             }`}
             title={`${displayName} • ${user?.email || "learner@certify.edu"}`}
           >
-            <img
-              src={user?.image || "/user-avatar.jpg"}
-              alt={displayName}
-              className="w-full h-full object-cover"
-            />
+            <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-sm" />
           </div>
 
           <AnimatePresence>

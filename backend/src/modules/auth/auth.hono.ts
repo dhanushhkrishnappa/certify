@@ -413,28 +413,65 @@ authHonoRouter.get("/me", async (c) => {
 });
 
 // ─── PUT /api/v1/auth/profile ───────────────────────────────────────────────
-// Updates profile details (dob, persona, primaryGoal, image, bio, etc.)
+// Updates profile details (dob, persona, primaryGoal, image, bio, timezone, language, etc.)
 authHonoRouter.put("/profile", honoAuthMiddleware, async (c) => {
   try {
+    c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
     const user = c.get("user");
     const body = await c.req.json().catch(() => ({}));
-    const { fullName, dob, persona, primaryGoal, image, bio, onboardingCompleted } = body;
+    const {
+      fullName,
+      dob,
+      persona,
+      primaryGoal,
+      image,
+      bio,
+      timezone,
+      language,
+      onboardingCompleted,
+    } = body;
+
+    if (image !== undefined && image !== null) {
+      if (typeof image !== "string") {
+        return c.json({ error: "Invalid image format" }, 400);
+      }
+      if (image.length > 1_500_000) {
+        return c.json({ error: "Profile image exceeds maximum allowed size (1.5MB)" }, 400);
+      }
+      const trimmedImg = image.trim();
+      if (
+        trimmedImg.length > 0 &&
+        !trimmedImg.startsWith("data:image/") &&
+        !trimmedImg.startsWith("https://") &&
+        !trimmedImg.startsWith("http://")
+      ) {
+        return c.json({ error: "Unsupported profile image format" }, 400);
+      }
+    }
+
+    const normalizedImage =
+      image === undefined ? undefined : image === null || image === "" ? null : image.trim();
 
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
-        ...(fullName ? { fullName, name: fullName } : {}),
+        ...(typeof fullName === "string" && fullName.trim()
+          ? { fullName: fullName.trim(), name: fullName.trim() }
+          : {}),
         ...(dob !== undefined ? { dob } : {}),
         ...(persona !== undefined ? { persona } : {}),
         ...(primaryGoal !== undefined ? { primaryGoal } : {}),
-        ...(image !== undefined ? { image } : {}),
+        ...(normalizedImage !== undefined ? { image: normalizedImage } : {}),
         ...(bio !== undefined ? { bio } : {}),
+        ...(typeof timezone === "string" && timezone.trim() ? { timezone: timezone.trim() } : {}),
+        ...(typeof language === "string" && language.trim() ? { language: language.trim() } : {}),
         ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
       },
       select: {
         id: true,
         email: true,
         fullName: true,
+        name: true,
         role: true,
         emailVerified: true,
         image: true,

@@ -1,16 +1,19 @@
 import React, { useState, useRef, useEffect } from "react";
 import type { User } from "../types/index.js";
 import { useTheme } from "../context/ThemeContext.js";
+import { api } from "../services/api.js";
+import { UserAvatar, readAndNormalizeAvatarFile, resolveCustomAvatarSrc } from "./common/UserAvatar.js";
 
 interface SettingsViewProps {
   user?: User | null;
   onLogout?: () => void;
   onNavigateProfile?: () => void;
+  onUserUpdated?: (user: User) => void;
 }
 
 type TabType = "account" | "communication" | "personalization" | "calendar" | "notes";
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout, onUserUpdated }) => {
   const { theme, setTheme, isLight } = useTheme();
 
   // Active tab state matching reference tabs
@@ -19,9 +22,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
   // Form states (strictly synced to authenticated user — zero hardcoded personal defaults)
   const [fullName, setFullName] = useState(user?.fullName || user?.name || "");
   const [email, setEmail] = useState(user?.email || "");
-  const [timezone, setTimezone] = useState("Kolkata");
-  const [language, setLanguage] = useState("English");
-  const [profileImage, setProfileImage] = useState<string>(user?.image || "/user-avatar.jpg");
+  const [timezone, setTimezone] = useState(user?.timezone || "Kolkata");
+  const [language, setLanguage] = useState(user?.language || "English");
+  const [profileImage, setProfileImage] = useState<string | null>(() => resolveCustomAvatarSrc(user));
+  const [isSavingInfo, setIsSavingInfo] = useState(false);
+  const [isSavingPhoto, setIsSavingPhoto] = useState(false);
   const [soundEffects, setSoundEffects] = useState(true);
   const [twoFactorAuth, setTwoFactorAuth] = useState(false);
   const [reportEmail, setReportEmail] = useState(user?.email || "");
@@ -35,8 +40,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
     setFullName(user?.fullName || user?.name || "");
     setEmail(user?.email || "");
     setReportEmail(user?.email || "");
-    setProfileImage(user?.image || "/user-avatar.jpg");
-  }, [user?.id, user?.fullName, user?.name, user?.email, user?.image]);
+    setTimezone(user?.timezone || "Kolkata");
+    setLanguage(user?.language || "English");
+    setProfileImage(resolveCustomAvatarSrc(user));
+  }, [user?.id, user?.fullName, user?.name, user?.email, user?.image, user?.timezone, user?.language]);
 
   // Status & feedback notifications
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -59,32 +66,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [showDeleteModal]);
 
-  const handlePersonalInfoSave = (e: React.FormEvent) => {
+  const handlePersonalInfoSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    showToast("Personal details updated successfully.");
-  };
-
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 1024 * 1024) {
-        showToast("File size exceeds 1MB limit. Please choose a smaller image.");
-        return;
+    setIsSavingInfo(true);
+    try {
+      const res = await api.updateProfile({
+        fullName: fullName.trim() || undefined,
+        timezone,
+        language,
+      });
+      if (res.user) {
+        onUserUpdated?.(res.user);
       }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          setProfileImage(event.target.result as string);
-          showToast("Profile photo uploaded. Click Save Changes to confirm.");
-        }
-      };
-      reader.readAsDataURL(file);
+      showToast("Personal details updated successfully.");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to save personal details.");
+    } finally {
+      setIsSavingInfo(false);
     }
   };
 
-  const handleRemovePhoto = () => {
-    setProfileImage("/user-avatar.jpg");
-    showToast("Profile photo reset to default avatar.");
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setIsSavingPhoto(true);
+    try {
+      const normalizedDataUrl = await readAndNormalizeAvatarFile(file);
+      setProfileImage(normalizedDataUrl);
+      const res = await api.updateProfile({ image: normalizedDataUrl });
+      if (res.user) {
+        onUserUpdated?.(res.user);
+      }
+      showToast("Profile photo uploaded and updated across your account.");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to upload profile photo.");
+    } finally {
+      setIsSavingPhoto(false);
+    }
+  };
+
+  const handleSavePhotoChanges = async () => {
+    setIsSavingPhoto(true);
+    try {
+      const res = await api.updateProfile({ image: profileImage });
+      if (res.user) {
+        onUserUpdated?.(res.user);
+      }
+      showToast("Profile photo changes saved.");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to save profile photo.");
+    } finally {
+      setIsSavingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setIsSavingPhoto(true);
+    setProfileImage(null);
+    try {
+      const res = await api.updateProfile({ image: null });
+      if (res.user) {
+        onUserUpdated?.(res.user);
+      }
+      showToast("Profile photo reset to default initial avatar.");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to remove profile photo.");
+    } finally {
+      setIsSavingPhoto(false);
+    }
   };
 
   const handleAppearanceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -325,8 +375,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
                 </div>
 
                 <div className="pt-2">
-                  <button type="submit" className={saveBtnClass}>
-                    Save Changes
+                  <button type="submit" disabled={isSavingInfo} className={saveBtnClass}>
+                    {isSavingInfo ? "Saving..." : "Save Changes"}
                   </button>
                 </div>
               </form>
@@ -336,15 +386,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
             <div className="pt-8 space-y-4">
               <div>
                 <h2 className="text-base sm:text-lg font-bold tracking-tight">Profile photo</h2>
-                <p className={subtitleClass}>Maximum size: 1MB. Supported formats: JPG, GIF, or PNG.</p>
+                <p className={subtitleClass}>Import a photo from your device (PNG, JPG, GIF, WebP up to 5MB).</p>
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-5 pt-1">
                 <div className="w-16 h-16 rounded-full overflow-hidden shrink-0 border border-neutral-700/80 bg-neutral-900 shadow-md">
-                  <img
-                    src={profileImage}
+                  <UserAvatar
+                    user={user}
+                    imageOverride={profileImage}
                     alt={fullName}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full"
+                    textClassName="text-2xl"
                   />
                 </div>
 
@@ -353,26 +405,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept="image/png,image/jpeg,image/gif"
+                      accept="image/png,image/jpeg,image/gif,image/webp"
                       className="hidden"
                       onChange={handlePhotoUpload}
                     />
                     <button
                       type="button"
+                      disabled={isSavingPhoto}
                       onClick={() => fileInputRef.current?.click()}
                       className={secondaryBtnClass}
                     >
-                      Upload image
+                      {isSavingPhoto ? "Uploading..." : "Upload image"}
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleRemovePhoto}
-                      className={`text-xs transition cursor-pointer ${
-                        isLight ? "text-slate-600 hover:text-rose-600" : "text-neutral-400 hover:text-white"
-                      }`}
-                    >
-                      Remove photo
-                    </button>
+                    {profileImage && (
+                      <button
+                        type="button"
+                        disabled={isSavingPhoto}
+                        onClick={handleRemovePhoto}
+                        className={`text-xs transition cursor-pointer ${
+                          isLight ? "text-slate-600 hover:text-rose-600" : "text-neutral-400 hover:text-white"
+                        }`}
+                      >
+                        Remove photo
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -380,10 +436,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout }) =>
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => showToast("Profile photo changes saved.")}
+                  disabled={isSavingPhoto}
+                  onClick={handleSavePhotoChanges}
                   className={saveBtnClass}
                 >
-                  Save Changes
+                  {isSavingPhoto ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </div>

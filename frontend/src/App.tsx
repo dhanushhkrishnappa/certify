@@ -271,6 +271,14 @@ const AppContent: React.FC = () => {
     navigateWithTransition("dashboard");
   };
 
+  const handleUserUpdated = (updatedUser: User) => {
+    setCurrentUser((prev) => {
+      const merged = prev ? { ...prev, ...updatedUser } : updatedUser;
+      localStorage.setItem("certify_user", JSON.stringify(merged));
+      return merged;
+    });
+  };
+
   // Full-bleed views without standard learner sidebar (Landing & Auth)
   if (currentView === "landing") {
     return (
@@ -561,6 +569,7 @@ const AppContent: React.FC = () => {
                 onNavigateCatalog={() => setCurrentView("catalog")}
                 onNavigateSettings={() => setCurrentView("settings")}
                 onSelectCourse={handleSelectCourse}
+                onUserUpdated={handleUserUpdated}
               />
             )}
 
@@ -570,6 +579,7 @@ const AppContent: React.FC = () => {
                 user={currentUser}
                 onLogout={handleLogout}
                 onNavigateProfile={() => setCurrentView("profile")}
+                onUserUpdated={handleUserUpdated}
               />
             )}
           </div>

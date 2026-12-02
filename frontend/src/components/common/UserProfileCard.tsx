@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { User } from "../../types/index.js";
 import { SpotlightCard } from "./SpotlightCard.js";
+import { UserAvatar } from "./UserAvatar.js";
 import { api } from "../../services/api.js";
 
 export interface UserProfileCardProps {
@@ -65,11 +66,7 @@ export const UserProfileCard: React.FC<UserProfileCardProps> = ({
       {/* Top Row: Avatar & Top-Right Action */}
       <div className="flex items-start justify-between mb-2.5 font-sans">
         <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-white/10 shadow-md shrink-0 bg-neutral-900">
-          <img
-            src={user?.image || "/user-avatar.jpg"}
-            alt={displayName}
-            className="w-full h-full object-cover"
-          />
+          <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-sm" />
         </div>
         {onLogout && (
           <button

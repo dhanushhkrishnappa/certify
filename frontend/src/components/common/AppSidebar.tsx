@@ -2,6 +2,7 @@ import React, { useState, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import type { User } from "../../types/index.js";
 import { UserProfileCard } from "./UserProfileCard.js";
+import { UserAvatar } from "./UserAvatar.js";
 
 interface AppSidebarProps {
   currentView: string;
@@ -292,11 +293,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           }`}
           title={`${displayName} • ${displayEmail}`}
         >
-          <img
-            src={user?.image || "/user-avatar.jpg"}
-            alt={displayName}
-            className="w-full h-full object-cover"
-          />
+          <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-base" />
         </div>
       </div>
 
