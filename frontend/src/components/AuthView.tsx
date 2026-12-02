@@ -1,22 +1,112 @@
-import React, { useState, useEffect } from "react";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Mail, Lock, User as UserIcon } from "lucide-react";
+import React, { useState, useEffect, useId } from "react";
+import { ArrowLeft, Eye, EyeOff, Mail, Lock, User as UserIcon } from "lucide-react";
 import { api } from "../services/api.js";
 import type { User } from "../types/index.js";
 import Silk from "./landing/Silk.js";
 import CodeSlots from "./common/CodeSlots.js";
 
 const INPUT_CLASS =
-  "h-10 w-full min-w-0 rounded-xl border border-white/[0.1] bg-black/50 hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs shadow-xs transition-all outline-none focus:border-[#CEA4F2]/60 focus:ring-2 focus:ring-[#CEA4F2]/15 text-[#FEF5E5] placeholder-[#6B6B76]";
+  "h-10 w-full min-w-0 rounded-xl border border-white/[0.1] bg-[#09090C] hover:border-white/[0.18] pl-9 pr-3 py-1 text-xs transition-colors outline-none focus:border-white/[0.32] text-[#F4F2ED] placeholder-[#686872]";
 
 const PRIMARY_CTA_CLASS =
-  "group relative inline-flex w-full h-10 items-center justify-center gap-2 rounded-xl border border-[#CEA4F2]/35 bg-gradient-to-b from-[#2A213C] via-[#1D172B] to-[#151120] px-4 text-[13px] font-semibold tracking-[0.01em] text-[#FEF5E5] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_10px_28px_-8px_rgba(168,125,220,0.4)] transition-all duration-200 hover:border-[#CEA4F2]/60 hover:from-[#332849] hover:via-[#241C36] hover:to-[#191426] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_32px_-6px_rgba(206,164,242,0.42)] active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
+  "inline-flex w-full h-11 items-center justify-center rounded-xl border border-transparent bg-white hover:bg-[#EAEAE6] active:bg-[#DEDED8] px-4 text-[12px] font-bold uppercase tracking-[0.16em] text-[#0B0B0E] transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed";
 
-// Clean Professional Vector Icons
-const EmailIcon = () => (
-  <svg className="size-5 sm:size-6 text-[#FEF5E5]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-    <polyline points="22,6 12,13 2,6" />
+// Handcrafted Gmail SVG matching the 4-color folded M mark
+const GmailLogoSvg = () => (
+  <svg className="w-7 h-auto shrink-0" viewBox="50 40 92 70" fill="none" aria-label="Gmail">
+    <path fill="#4285F4" d="M58 108h14V74L52 59v43c0 3.32 2.69 6 6 6z" />
+    <path fill="#34A853" d="M120 108h14c3.32 0 6-2.69 6-6V59l-20 15z" />
+    <path fill="#FBBC04" d="M120 48v26l20-15v-8c0-7.42-8.47-11.65-14.4-7.2z" />
+    <path fill="#EA4335" d="M72 74V48l24 18 24-18v26L96 92z" />
+    <path fill="#C5221F" d="M52 51v8l20 15V48l-5.6-4.2C60.46 39.35 52 43.58 52 51z" />
   </svg>
+);
+
+// Handcrafted modern Outlook SVG with layered diagonal flap bands and front "O" badge
+const OutlookLogoSvg = () => {
+  const uid = useId().replace(/:/g, "");
+  const clipId = `outlook-clip-${uid}`;
+  const backGradId = `outlook-back-${uid}`;
+  const band2GradId = `outlook-band2-${uid}`;
+  const band1GradId = `outlook-band1-${uid}`;
+  const rightFoldGradId = `outlook-rfold-${uid}`;
+  const leftFoldGradId = `outlook-lfold-${uid}`;
+  const badgeGradId = `outlook-badge-${uid}`;
+  const badgeShadowId = `outlook-shadow-${uid}`;
+
+  return (
+    <svg className="w-7 h-7 shrink-0" viewBox="0 0 120 120" fill="none" aria-label="Outlook">
+      <defs>
+        <clipPath id={clipId}>
+          <path d="M62 11 C65 11 68 12.2 71 14.5 L106 39 C108.8 41 110 43.8 110 47 V92 C110 102 102 110 92 110 H32 C22 110 14 102 14 92 V47 C14 43.8 15.2 41 18 39 L53 14.5 C56 12.2 59 11 62 11 Z" />
+        </clipPath>
+        <linearGradient id={backGradId} x1="25%" y1="15%" x2="90%" y2="85%">
+          <stop offset="0%" stopColor="#1B4AC8" />
+          <stop offset="100%" stopColor="#3525B2" />
+        </linearGradient>
+        <linearGradient id={band2GradId} x1="0%" y1="50%" x2="100%" y2="50%">
+          <stop offset="0%" stopColor="#0E77FA" />
+          <stop offset="100%" stopColor="#285DE7" />
+        </linearGradient>
+        <linearGradient id={band1GradId} x1="0%" y1="50%" x2="100%" y2="50%">
+          <stop offset="0%" stopColor="#34D5FF" />
+          <stop offset="55%" stopColor="#5AA9FF" />
+          <stop offset="100%" stopColor="#9DA7FF" />
+        </linearGradient>
+        <linearGradient id={rightFoldGradId} x1="20%" y1="90%" x2="95%" y2="25%">
+          <stop offset="0%" stopColor="#12A7FF" />
+          <stop offset="65%" stopColor="#268AFF" />
+          <stop offset="100%" stopColor="#7C8BFF" />
+        </linearGradient>
+        <linearGradient id={leftFoldGradId} x1="15%" y1="15%" x2="85%" y2="95%">
+          <stop offset="0%" stopColor="#66EDFF" />
+          <stop offset="100%" stopColor="#16B2FF" />
+        </linearGradient>
+        <linearGradient id={badgeGradId} x1="15%" y1="10%" x2="85%" y2="90%">
+          <stop offset="0%" stopColor="#1589FA" />
+          <stop offset="100%" stopColor="#0B46BB" />
+        </linearGradient>
+        <filter id={badgeShadowId} x="-20%" y="-20%" width="150%" height="150%">
+          <feDropShadow dx="1" dy="2" stdDeviation="2.5" floodColor="#07194D" floodOpacity="0.34" />
+        </filter>
+      </defs>
+
+      <g clipPath={`url(#${clipId})`}>
+        {/* Back dark-indigo envelope base */}
+        <rect x="10" y="8" width="104" height="104" fill={`url(#${backGradId})`} />
+
+        {/* Layered curved diagonal top bands */}
+        <g transform="translate(14 42) rotate(-34.5)">
+          <rect x="-12" y="15" width="82" height="25" rx="12.5" fill={`url(#${band2GradId})`} />
+          <rect x="-12" y="-2" width="73" height="23" rx="11.5" fill={`url(#${band1GradId})`} />
+        </g>
+
+        {/* Lower-right sky-blue pocket fold */}
+        <path d="M52 84 L112 41 V114 H50 Z" fill={`url(#${rightFoldGradId})`} />
+
+        {/* Lower-left cyan curved pocket fold */}
+        <path d="M10 42 L76 89 C84 95 82 106 71 112 H10 Z" fill={`url(#${leftFoldGradId})`} />
+      </g>
+
+      {/* Front bottom-left "O" badge */}
+      <g filter={`url(#${badgeShadowId})`}>
+        <rect x="4" y="58" width="46" height="46" rx="11" fill={`url(#${badgeGradId})`} />
+        <ellipse cx="27" cy="81" rx="9" ry="11.2" stroke="#FFFFFF" strokeWidth="4.8" />
+      </g>
+    </svg>
+  );
+};
+
+// Paired Gmail + Outlook provider showcase for verification / reset headers
+const MailProvidersMark = () => (
+  <div className="inline-flex items-center justify-center gap-2.5 mx-auto mb-1.5" aria-hidden="true">
+    <div className="size-11 rounded-xl bg-[#18181D] border border-white/[0.09] flex items-center justify-center p-2">
+      <GmailLogoSvg />
+    </div>
+    <div className="size-11 rounded-xl bg-[#18181D] border border-white/[0.09] flex items-center justify-center p-2">
+      <OutlookLogoSvg />
+    </div>
+  </div>
 );
 
 const GoogleIcon = () => (
@@ -450,20 +540,15 @@ export const AuthView: React.FC<AuthViewProps> = ({
             alt="Certify"
             fetchPriority="high"
             decoding="async"
-            className="h-7 sm:h-8 w-auto object-contain brightness-110 drop-shadow-[0_2px_14px_rgba(206,164,242,0.3)]"
+            className="h-7 sm:h-8 w-auto object-contain brightness-110"
           />
         </a>
 
-        {/* Elevated Dark Glass Card */}
+        {/* Clean Matte Obsidian Card */}
         <div
           data-slot="card"
-          className="flex w-full flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#0B0B0E]/95 backdrop-blur-2xl p-5 sm:p-6 text-[#FEF5E5] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.05)] relative overflow-hidden"
+          className="flex w-full flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#111114] p-5 sm:p-6 text-[#F5F3EE] shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden"
         >
-          {/* Ambient Glow */}
-          <div
-            className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_50%_0%,rgba(206,164,242,0.08)_0%,transparent_65%)]"
-            aria-hidden="true"
-          />
 
           {/* ════════════════════════════════════════════════════════════════════
               MODE A: FORGOT PASSWORD / PASSWORD RESET (3-STEP FLOW)
@@ -474,9 +559,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               {forgotStep === 1 && (
                 <>
                   <div className="grid auto-rows-min gap-1.5 text-center relative z-10">
-                    <div className="inline-flex items-center justify-center size-11 rounded-2xl bg-white/[0.04] border border-white/[0.1] text-white shadow-inner mb-1 mx-auto">
-                      <EmailIcon />
-                    </div>
+                    <MailProvidersMark />
                     <h1 className="font-semibold text-lg sm:text-xl text-[#FEF5E5] tracking-tight">
                       Reset your password
                     </h1>
@@ -517,8 +600,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         disabled={isLoading}
                         className={`${PRIMARY_CTA_CLASS} mt-1`}
                       >
-                        <span>{isLoading ? "Dispatching code..." : "Send Verification Code"}</span>
-                        {!isLoading && <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />}
+                        {isLoading ? "SENDING CODE..." : "SEND VERIFICATION CODE"}
                       </button>
 
                       <div className="text-center pt-1">
@@ -542,9 +624,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               {forgotStep === 2 && (
                 <>
                   <div className="grid auto-rows-min gap-1.5 text-center relative z-10">
-                    <div className="inline-flex items-center justify-center size-11 rounded-2xl bg-white/[0.04] border border-white/[0.1] text-white shadow-inner mb-1 mx-auto">
-                      <EmailIcon />
-                    </div>
+                    <MailProvidersMark />
                     <h1 className="font-semibold text-lg sm:text-xl text-[#FEF5E5] tracking-tight">
                       Enter Verification Code
                     </h1>
@@ -605,8 +685,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       disabled={isLoading || resetOtpCode.length < 6}
                       className={`${PRIMARY_CTA_CLASS} mt-1`}
                     >
-                      <span>{isLoading ? "Verifying..." : "Verify Code"}</span>
-                      {!isLoading && <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />}
+                      {isLoading ? "VERIFYING..." : "VERIFY CODE"}
                     </button>
 
                     {/* Resend & Change Email Row */}
@@ -706,10 +785,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             onChange={(e) => setResetConfirmPassword(e.target.value)}
                             placeholder="Re-enter new password"
                             required
-                            className={`h-10 w-full min-w-0 rounded-xl border bg-black/50 pl-9 pr-3 py-1 text-xs shadow-xs transition-all outline-none text-[#FEF5E5] placeholder-[#6B6B76] ${
+                            className={`h-10 w-full min-w-0 rounded-xl border bg-[#09090C] pl-9 pr-3 py-1 text-xs transition-colors outline-none text-[#F4F2ED] placeholder-[#686872] ${
                               resetConfirmPassword && resetConfirmPassword !== resetNewPassword
-                                ? "border-rose-500/70 focus:ring-2 focus:ring-rose-500/25"
-                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-[#CEA4F2]/60 focus:ring-2 focus:ring-[#CEA4F2]/15"
+                                ? "border-rose-500/70"
+                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-white/[0.32]"
                             }`}
                           />
                         </div>
@@ -732,7 +811,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         disabled={isLoading}
                         className={`${PRIMARY_CTA_CLASS} mt-1`}
                       >
-                        <span>{isLoading ? "Updating password..." : "Reset Password & Return to Sign In"}</span>
+                        {isLoading ? "UPDATING PASSWORD..." : "RESET PASSWORD"}
                       </button>
 
                       <div className="text-center pt-1">
@@ -839,10 +918,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     disabled={isLoading}
                     className={`${PRIMARY_CTA_CLASS} mt-1`}
                   >
-                    <span>{isLoading ? "Signing in..." : "Sign In"}</span>
-                    {!isLoading && (
-                      <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />
-                    )}
+                    {isLoading ? "SIGNING IN..." : "SIGN IN"}
                   </button>
 
                   <div className="flex flex-col items-center gap-1.5 pt-1.5">
@@ -855,9 +931,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
                           setSignUpStep(1);
                           setErrorMessage("");
                         }}
-                        className="underline underline-offset-4 hover:text-[#FEF5E5] cursor-pointer text-[#CEA4F2] font-semibold transition-colors"
+                        className="underline underline-offset-4 hover:text-white cursor-pointer text-[#E5E5EA] font-bold uppercase tracking-wider text-[11px] transition-colors"
                       >
-                        Sign Up
+                        SIGN UP
                       </button>
                     </p>
                     <button
@@ -984,10 +1060,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             placeholder="Re-enter password"
                             required
-                            className={`h-10 w-full min-w-0 rounded-xl border bg-black/50 pl-9 pr-9 py-1 text-xs shadow-xs transition-all outline-none text-[#FEF5E5] placeholder-[#6B6B76] ${
+                            className={`h-10 w-full min-w-0 rounded-xl border bg-[#09090C] pl-9 pr-9 py-1 text-xs transition-colors outline-none text-[#F4F2ED] placeholder-[#686872] ${
                               confirmPassword && confirmPassword !== password
-                                ? "border-rose-500/70 focus:ring-2 focus:ring-rose-500/25"
-                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-[#CEA4F2]/60 focus:ring-2 focus:ring-[#CEA4F2]/15"
+                                ? "border-rose-500/70"
+                                : "border-white/[0.1] hover:border-white/[0.18] focus:border-white/[0.32]"
                             }`}
                           />
                           <button
@@ -1012,10 +1088,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         disabled={isLoading}
                         className={`${PRIMARY_CTA_CLASS} mt-1`}
                       >
-                        <span>{isLoading ? "Creating account..." : "Create Account"}</span>
-                        {!isLoading && (
-                          <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />
-                        )}
+                        {isLoading ? "CREATING ACCOUNT..." : "SIGN UP"}
                       </button>
 
                       <div className="flex flex-col items-center gap-1.5 pt-1.5">
@@ -1027,9 +1100,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
                               setIsSignUp(false);
                               setErrorMessage("");
                             }}
-                            className="underline underline-offset-4 hover:text-[#FEF5E5] cursor-pointer text-[#CEA4F2] font-semibold transition-colors"
+                            className="underline underline-offset-4 hover:text-white cursor-pointer text-[#E5E5EA] font-bold uppercase tracking-wider text-[11px] transition-colors"
                           >
-                            Sign In
+                            SIGN IN
                           </button>
                         </p>
                         <button
@@ -1053,9 +1126,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 <>
                   {/* Step 2: Verification Code */}
                   <div className="grid auto-rows-min gap-1.5 text-center relative z-10">
-                    <div className="inline-flex items-center justify-center size-11 rounded-2xl bg-white/[0.04] border border-white/[0.1] text-white shadow-inner mb-1 mx-auto">
-                      <EmailIcon />
-                    </div>
+                    <MailProvidersMark />
                     <h1 className="font-semibold text-lg sm:text-xl text-[#FEF5E5] tracking-tight">
                       Enter Verification Code
                     </h1>
@@ -1117,10 +1188,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       disabled={isLoading || otpDigits.join("").length < 6}
                       className={`${PRIMARY_CTA_CLASS} mt-1`}
                     >
-                      <span>{isLoading ? "Verifying..." : "Verify & Enter Workspace"}</span>
-                      {!isLoading && (
-                        <ArrowRight className="size-3.5 text-[#CEA4F2] transition-transform duration-200 group-hover:translate-x-0.5" />
-                      )}
+                      {isLoading ? "VERIFYING..." : "VERIFY ACCOUNT"}
                     </button>
 
                     {/* Resend & Change Email Row */}
