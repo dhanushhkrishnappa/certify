@@ -123,24 +123,11 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
       role="img"
       aria-label={displayAlt}
       style={{
-        background:
-          "radial-gradient(circle at 28% 20%, #4b2788 0%, #241145 48%, #0d0718 100%)",
-        boxShadow:
-          "inset 0 1px 1.5px rgba(255, 255, 255, 0.52), inset 0 -2px 4px rgba(167, 139, 250, 0.3)",
+        backgroundColor: "#111114",
+        boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.09)",
       }}
       className={`relative overflow-hidden flex items-center justify-center select-none ${className}`}
     >
-      {/* Top glossy glass specular dome */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-[8%] top-[4%] h-[46%] rounded-full bg-gradient-to-b from-white/35 via-white/10 to-transparent"
-      />
-      {/* Subtle diagonal metallic shimmer sweep */}
-      <span
-        aria-hidden="true"
-        className="certify-monogram-sheen pointer-events-none absolute inset-y-0 left-0 w-[55%] bg-gradient-to-r from-transparent via-white/25 to-transparent"
-      />
-      {/* Stylish shiny serif monogram letter */}
       <span
         className={`relative z-10 font-monogram certify-monogram-letter leading-none tracking-tight translate-y-[-0.02em] ${textClassName}`}
       >

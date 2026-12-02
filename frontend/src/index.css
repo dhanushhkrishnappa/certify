@@ -164,25 +164,8 @@ h1, h2, h3, h4, h5, h6, p, span, a, button, input, label, div, nav, aside {
 }
 
 .certify-monogram-letter {
-  background: linear-gradient(180deg, #ffffff 0%, #f5edff 44%, #d7c0ff 78%, #ffffff 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 4px rgba(216, 180, 254, 0.55));
-}
-
-@keyframes certifyMonogramShimmer {
-  0% {
-    transform: translateX(-140%) skewX(-22deg);
-  }
-  55%, 100% {
-    transform: translateX(180%) skewX(-22deg);
-  }
-}
-
-.certify-monogram-sheen {
-  animation: certifyMonogramShimmer 5.5s ease-in-out infinite;
+  color: #F4F2ED;
+  -webkit-text-fill-color: #F4F2ED;
 }
 
 .font-mono, pre, code, kbd, samp {
