@@ -66,7 +66,7 @@ export const UserProfileCard: React.FC<UserProfileCardProps> = ({
       {/* Top Row: Avatar & Top-Right Action */}
       <div className="flex items-start justify-between mb-2.5 font-sans">
         <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-white/10 shadow-md shrink-0 bg-neutral-900">
-          <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-sm" />
+          <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-lg" />
         </div>
         {onLogout && (
           <button

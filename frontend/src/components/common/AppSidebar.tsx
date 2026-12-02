@@ -293,7 +293,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           }`}
           title={`${displayName} • ${displayEmail}`}
         >
-          <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-base" />
+          <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-xl" />
         </div>
       </div>
 

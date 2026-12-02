@@ -258,7 +258,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             }`}
             title={`${displayName} • ${user?.email || "learner@certify.edu"}`}
           >
-            <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-sm" />
+            <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-lg" />
           </div>
 
           <AnimatePresence>

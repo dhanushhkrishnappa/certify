@@ -212,7 +212,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-16 sm:-mt-20 mb-5">
             <div className="flex flex-col sm:flex-row sm:items-end gap-5">
               <div className="relative group w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border-4 shadow-xl shrink-0 bg-neutral-900 border-white dark:border-[#0e0e13]">
-                <UserAvatar user={user} alt={learnerName} className="w-full h-full" textClassName="text-4xl sm:text-5xl" />
+                <UserAvatar user={user} alt={learnerName} className="w-full h-full" textClassName="text-5xl sm:text-6xl" />
                 <input
                   ref={avatarInputRef}
                   type="file"

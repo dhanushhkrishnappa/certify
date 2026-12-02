@@ -396,7 +396,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, onLogout, onUs
                     imageOverride={profileImage}
                     alt={fullName}
                     className="w-full h-full"
-                    textClassName="text-2xl"
+                    textClassName="text-3xl"
                   />
                 </div>
 
