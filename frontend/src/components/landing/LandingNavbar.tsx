@@ -51,7 +51,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
     { label: "About", href: "#manifesto" },
     { label: "How It Works", href: "#how-it-works" },
     { label: "Courses", href: "#courses", onClick: onExploreCourses },
-    { label: "Pedagogy", href: "#pedagogy" },
+    { label: "FAQ", href: "#faq" },
   ];
 
   // Close expanding side menu on Escape key
@@ -147,31 +147,31 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
             <motion.div
               initial={{
                 opacity: 0,
-                scale: 0.1,
-                borderRadius: 48,
+                scale: 0.25,
+                borderRadius: 28,
               }}
               animate={{
                 opacity: 1,
                 scale: 1,
-                borderRadius: 32,
+                borderRadius: 20,
               }}
               exit={{
                 opacity: 0,
-                scale: 0.1,
-                borderRadius: 48,
+                scale: 0.25,
+                borderRadius: 28,
               }}
               transition={{
                 type: "spring",
-                damping: 24,
-                stiffness: 260,
-                mass: 0.8,
+                damping: 26,
+                stiffness: 320,
+                mass: 0.75,
               }}
               style={{
                 top: `${menuOrigin.top}px`,
                 left: `${menuOrigin.left}px`,
                 transformOrigin: `${menuOrigin.size / 2}px ${menuOrigin.size / 2}px`,
               }}
-              className="fixed z-50 w-[380px] sm:w-[420px] max-w-[calc(100vw-32px)] h-[580px] sm:h-[620px] max-h-[calc(100vh-32px)] bg-[#141416]/98 border border-white/10 shadow-[0_32px_80px_rgba(0,0,0,0.95)] backdrop-blur-2xl p-7 sm:p-9 flex flex-col justify-between text-[#FEF5E5] overflow-hidden"
+              className="fixed z-50 w-[260px] sm:w-[276px] max-w-[calc(100vw-32px)] bg-[#111111] border border-white/[0.08] shadow-[0_24px_48px_-12px_rgba(0,0,0,0.9)] p-4 flex flex-col gap-3 text-neutral-100 overflow-hidden"
               role="dialog"
               aria-modal="true"
             >
@@ -179,33 +179,32 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.18, delay: 0.08 }}
-                className="h-full flex flex-col justify-between"
+                transition={{ duration: 0.16, delay: 0.05 }}
+                className="flex flex-col gap-3"
               >
-                {/* Header with White Circular Close Button */}
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#E6CAA4] font-semibold">
-                    CERTIFY • MENU
+                {/* Compact Header */}
+                <div className="flex items-center justify-between px-2 pt-0.5">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-neutral-500">
+                    Menu
                   </span>
 
-                  {/* Dark black circular close button */}
                   <button
                     onClick={() => setSideMenuOpen(false)}
-                    className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black text-white border border-white/15 flex items-center justify-center hover:bg-neutral-900 transition-all duration-150 active:scale-95 cursor-pointer shadow-md"
+                    className="w-7 h-7 rounded-full bg-white/[0.06] text-neutral-300 border border-white/[0.08] flex items-center justify-center hover:bg-white/[0.12] hover:text-white transition-colors duration-150 active:scale-95 cursor-pointer"
                     aria-label="Close menu"
                   >
-                    <span className="text-base font-bold text-white">✕</span>
+                    <span className="text-xs leading-none">✕</span>
                   </button>
                 </div>
 
-                {/* Main Menu Links (Large Editorial Typography) */}
-                <ul className="space-y-3 sm:space-y-4 my-auto py-4">
+                {/* Minimal Navigation Links */}
+                <ul className="flex flex-col gap-0.5">
                   {sideMenuItems.map((item, index) => (
                     <motion.li
                       key={item.label}
-                      initial={{ opacity: 0, x: -14 }}
+                      initial={{ opacity: 0, x: -8 }}
                       animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.09 + index * 0.04, duration: 0.22 }}
+                      transition={{ delay: 0.06 + index * 0.03, duration: 0.18 }}
                     >
                       <a
                         href={item.href}
@@ -216,56 +215,34 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
                           }
                           setSideMenuOpen(false);
                         }}
-                        className="font-['Newsreader',Georgia,serif] text-3xl sm:text-[36px] font-normal text-[#FEF5E5] hover:text-[#CEA4F2] transition-colors leading-tight inline-block cursor-pointer"
+                        className="flex items-center justify-between px-3 py-2 rounded-xl font-['Plus_Jakarta_Sans',sans-serif] text-[14px] font-medium text-neutral-200 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
                       >
-                        {item.label}
+                        <span>{item.label}</span>
                       </a>
                     </motion.li>
                   ))}
                 </ul>
 
-                {/* Footer 2-Column Links (Matching Framer component layout) */}
-                <div className="pt-5 border-t border-white/[0.08] grid grid-cols-2 gap-4 text-xs font-['Plus_Jakarta_Sans',sans-serif]">
-                  <div className="space-y-2">
-                    <button
-                      onClick={() => {
-                        onSignIn();
-                        setSideMenuOpen(false);
-                      }}
-                      className="block text-[#A1A1AA] hover:text-[#FEF5E5] transition-colors cursor-pointer text-left font-medium"
-                    >
-                      Sign In
-                    </button>
-                    <button
-                      onClick={() => {
-                        (onRegister || onSignIn)();
-                        setSideMenuOpen(false);
-                      }}
-                      className="block text-[#A1A1AA] hover:text-[#FEF5E5] transition-colors cursor-pointer text-left font-medium"
-                    >
-                      Register
-                    </button>
-                  </div>
-
-                  <div className="space-y-2">
-                    <a
-                      href="#courses"
-                      onClick={() => {
-                        onExploreCourses();
-                        setSideMenuOpen(false);
-                      }}
-                      className="block text-[#A1A1AA] hover:text-[#FEF5E5] transition-colors"
-                    >
-                      Courses
-                    </a>
-                    <a
-                      href="#faq"
-                      onClick={() => setSideMenuOpen(false)}
-                      className="block text-[#A1A1AA] hover:text-[#FEF5E5] transition-colors"
-                    >
-                      Support &amp; FAQ
-                    </a>
-                  </div>
+                {/* Compact Auth Actions */}
+                <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-2 font-['Plus_Jakarta_Sans',sans-serif]">
+                  <button
+                    onClick={() => {
+                      onSignIn();
+                      setSideMenuOpen(false);
+                    }}
+                    className="flex-1 py-2 px-3 rounded-xl text-[12px] font-medium text-neutral-300 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    onClick={() => {
+                      (onRegister || onSignIn)();
+                      setSideMenuOpen(false);
+                    }}
+                    className="flex-1 py-2 px-3 rounded-xl text-[12px] font-semibold bg-white text-[#111111] hover:bg-neutral-200 transition-colors cursor-pointer"
+                  >
+                    Get Started
+                  </button>
                 </div>
               </motion.div>
             </motion.div>
