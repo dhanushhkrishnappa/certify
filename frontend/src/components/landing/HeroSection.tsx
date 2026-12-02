@@ -347,49 +347,52 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
         </div>
 
         {/* Synchronized Editorial Caption & Interactive Deck Navigation */}
-        <div className="relative z-20 mt-6 sm:mt-7 w-full max-w-xl mx-auto text-center px-4 flex flex-col items-center justify-start shrink-0 min-h-[145px]">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeSlide}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="flex flex-col items-center w-full"
-            >
-              {/* Eyebrow & Slide Counter */}
-              <div className="flex items-center gap-2.5 text-[11px] font-mono uppercase tracking-[0.22em] text-[#E6CAA4] mb-1.5 font-medium">
-                <span>{SLIDES[activeSlide].eyebrow}</span>
-                <span className="text-white/20">/</span>
-                <span className="text-[#CFC2B4]/80">
-                  {SLIDES[activeSlide].number} — {String(SLIDES.length).padStart(2, "0")}
-                </span>
-              </div>
+        <div className="relative z-20 mt-6 sm:mt-7 w-full max-w-2xl mx-auto text-center px-4 flex flex-col items-center shrink-0">
+          {/* Fixed-height caption stage guarantees zero vertical bounce between 1-line and 2-line slides */}
+          <div className="w-full h-[156px] sm:h-[118px] flex items-start justify-center overflow-hidden">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeSlide}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col items-center w-full"
+              >
+                {/* Eyebrow & Slide Counter */}
+                <div className="flex items-center gap-2.5 text-[11px] font-mono uppercase tracking-[0.22em] text-[#E6CAA4] mb-1.5 font-medium">
+                  <span>{SLIDES[activeSlide].eyebrow}</span>
+                  <span className="text-white/20">/</span>
+                  <span className="text-[#CFC2B4]/80">
+                    {SLIDES[activeSlide].number} — {String(SLIDES.length).padStart(2, "0")}
+                  </span>
+                </div>
 
-              {/* Editorial Headline */}
-              <h3 className="font-['Newsreader',Georgia,serif] text-xl sm:text-2xl md:text-[26px] font-normal leading-[1.2] text-[#FEF5E5] mb-1.5">
-                {activeSlide === 2 ? (
-                  <>
-                    Understanding begins{" "}
-                    <span className="italic font-['Cormorant_Garamond',Georgia,serif] text-[#E6CAA4]">
-                      when you try
-                    </span>
-                    .
-                  </>
-                ) : (
-                  SLIDES[activeSlide].headline
-                )}
-              </h3>
+                {/* Editorial Headline */}
+                <h3 className="font-['Newsreader',Georgia,serif] text-xl sm:text-2xl md:text-[26px] font-normal leading-[1.2] text-[#FEF5E5] mb-1.5">
+                  {activeSlide === 2 ? (
+                    <>
+                      Understanding begins{" "}
+                      <span className="italic font-['Cormorant_Garamond',Georgia,serif] text-[#E6CAA4] leading-none">
+                        when you try
+                      </span>
+                      .
+                    </>
+                  ) : (
+                    SLIDES[activeSlide].headline
+                  )}
+                </h3>
 
-              {/* Short Supporting Description */}
-              <p className="text-[13px] sm:text-[14px] leading-relaxed text-[#CFC2B4] font-normal max-w-lg mb-3">
-                {SLIDES[activeSlide].supporting}
-              </p>
-            </motion.div>
-          </AnimatePresence>
+                {/* Short Supporting Description */}
+                <p className="text-[13px] sm:text-[14px] leading-relaxed text-[#CFC2B4] font-normal max-w-xl">
+                  {SLIDES[activeSlide].supporting}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
 
-          {/* Clean Prev / Dots / Next Controls */}
-          <div className="flex items-center justify-center gap-3 mt-1">
+          {/* Clean Prev / Dots / Next Controls locked at fixed Y position */}
+          <div className="flex items-center justify-center gap-3 mt-2">
             <button
               type="button"
               onClick={() => goToSlide(activeSlide - 1)}
