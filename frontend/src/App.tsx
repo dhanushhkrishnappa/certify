@@ -444,7 +444,7 @@ const AppContent: React.FC = () => {
               subtitle={getHeaderSubtitle()}
               user={currentUser}
               hideGreeting={currentView === "course-details" || currentView === "settings" || currentView === "profile"}
-              hideSearch={currentView === "settings" || currentView === "profile"}
+              hideSearch={currentView === "dashboard" || currentView === "settings" || currentView === "profile"}
               onSearch={(q) => console.log("Searching:", q)}
               onNavigate={(view) => navigateWithTransition(view as CertifyView)}
               onLogout={handleLogout}

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { Bell, Moon, Search, Sun } from "lucide-react";
 import type { User } from "../../types/index.js";
 import { UserProfileCard } from "./UserProfileCard.js";
 import { UserAvatar } from "./UserAvatar.js";
@@ -17,6 +18,13 @@ interface AppHeaderProps {
   onNavigate?: (view: string) => void;
   onLogout?: () => void;
   showThemeToggle?: boolean;
+}
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -83,6 +91,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   const { isLight, toggleTheme } = useTheme();
   const displayName = user?.fullName || (user?.email ? user.email.split("@")[0] : "Learner");
+  const greeting = getTimeGreeting();
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
@@ -92,63 +101,98 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   };
 
   return (
-    <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 select-none transition-colors duration-300" data-purpose="top-navigation-bar">
-      {/* Greeting / Breadcrumb / Title */}
+    <header
+      className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 mb-2 border-b select-none transition-colors duration-300 ${
+        isLight ? "border-black/[0.08]" : "border-white/[0.07]"
+      }`}
+      data-purpose="top-navigation-bar"
+    >
+      {/* Editorial Greeting / Breadcrumb / Page Title */}
       {!hideGreeting && (
-        <div>
-          {breadcrumbs && breadcrumbs.length > 0 ? (
-            <nav className={`flex items-center space-x-2 text-xs mb-1 transition-colors duration-300 ${isLight ? "text-purple-900/70" : "text-purple-200/60"}`}>
+        <div className="min-w-0">
+          {breadcrumbs && breadcrumbs.length > 0 && (
+            <nav
+              className={`flex items-center space-x-2 font-mono text-[11px] uppercase tracking-[0.14em] mb-1.5 transition-colors duration-300 ${
+                isLight ? "text-purple-950/60" : "text-zinc-400"
+              }`}
+            >
               {breadcrumbs.map((crumb, idx) => (
                 <React.Fragment key={idx}>
-                  {idx > 0 && <span>/</span>}
+                  {idx > 0 && <span className="opacity-50">/</span>}
                   {crumb.onClick ? (
                     <button
                       onClick={crumb.onClick}
-                      className={`hover:opacity-100 transition-opacity cursor-pointer ${isLight ? "text-purple-950 font-medium" : "hover:text-white"}`}
+                      className={`hover:opacity-100 transition-opacity cursor-pointer ${
+                        isLight ? "text-purple-950 font-medium" : "hover:text-white"
+                      }`}
                     >
                       {crumb.label}
                     </button>
                   ) : (
-                    <span className={`font-semibold ${isLight ? "text-purple-950" : "text-purple-100"}`}>{crumb.label}</span>
+                    <span className={`font-semibold ${isLight ? "text-purple-950" : "text-[#E6CAA4]"}`}>
+                      {crumb.label}
+                    </span>
                   )}
                 </React.Fragment>
               ))}
             </nav>
-          ) : null}
+          )}
 
           {title ? (
-            <h1 className={`text-3xl lg:text-[34px] font-sans font-bold tracking-tight transition-colors duration-300 ${isLight ? "text-slate-900" : "text-white"}`}>
+            <h1
+              className={`font-['Newsreader',Georgia,serif] text-3xl lg:text-[36px] font-normal tracking-[-0.02em] leading-[1.12] transition-colors duration-300 ${
+                isLight ? "text-slate-900" : "text-[#FEF5E5]"
+              }`}
+            >
               {title}
             </h1>
           ) : (
-            <h1 className={`text-2xl font-bold tracking-tight flex items-center gap-2 transition-colors duration-300 ${isLight ? "text-slate-900" : "text-white"}`}>
-              Good morning, {displayName} <span className="text-xl">👋</span>
+            <h1
+              className={`font-['Newsreader',Georgia,serif] text-2xl sm:text-[31px] font-normal tracking-[-0.015em] leading-[1.15] transition-colors duration-300 ${
+                isLight ? "text-slate-900" : "text-[#FEF5E5]"
+              }`}
+            >
+              {greeting},{" "}
+              <span
+                className={`italic font-['Cormorant_Garamond',Georgia,serif] font-semibold tracking-normal ${
+                  isLight ? "text-[#4C1D95]" : "text-[#E6CAA4]"
+                }`}
+              >
+                {displayName}
+              </span>
             </h1>
           )}
-          <p className={`text-xs font-medium mt-0.5 transition-colors duration-300 ${isLight ? "text-purple-950/80" : "text-purple-200/70"}`}>
+
+          <p
+            className={`font-['Inter',sans-serif] text-[12.5px] mt-1 transition-colors duration-300 ${
+              isLight ? "text-slate-700/85" : "text-zinc-400"
+            }`}
+          >
             {subtitle || "Keep learning. Real understanding creates real opportunities."}
           </p>
         </div>
       )}
 
-      {/* Universal Search Bar */}
+      {/* Search Bar (only shown on non-dashboard views where hideSearch is false) */}
       {!hideSearch ? (
         <div className={`flex-1 ${hideGreeting ? "max-w-xl" : "max-w-md mx-2"}`}>
           <div className="relative">
-            <span className={`absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none transition-colors duration-300 ${isLight ? "text-purple-900/60" : "text-purple-200/60"}`}>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+            <span
+              className={`absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none transition-colors duration-300 ${
+                isLight ? "text-purple-900/60" : "text-zinc-500"
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
             </span>
             <input
               value={searchQuery}
               onChange={handleSearchChange}
-              className={`w-full pl-9 pr-4 py-2 rounded-full text-xs transition-all duration-300 focus:outline-none focus:ring-2 shadow-inner ${
+              className={`w-full pl-9 pr-4 py-2 rounded-xl text-xs transition-colors duration-200 focus:outline-none ${
                 isLight
-                  ? "bg-white/80 border border-purple-900/15 text-slate-900 placeholder-purple-900/40 focus:bg-white focus:ring-purple-500/40 focus:text-slate-900"
-                  : "bg-white/10 border border-white/15 text-white placeholder-purple-200/50 focus:ring-white/40 focus:bg-white focus:text-slate-900"
+                  ? "bg-white/85 border border-black/[0.08] text-slate-900 placeholder-slate-400 focus:bg-white focus:border-purple-600/40"
+                  : "bg-[#111115] border border-white/[0.08] text-[#FEF5E5] placeholder-zinc-500 focus:border-white/[0.22]"
               }`}
-              placeholder={title ? "Search courses, concepts or skills..." : "Search courses, concepts or ask anything..."}
+              placeholder={title ? "Search courses, concepts or skills..." : "Search courses or concepts..."}
               type="text"
             />
           </div>
@@ -157,41 +201,36 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <div className="flex-1" />
       )}
 
-      {/* Header Right: Academic Motto, Theme Switcher, Notification Bell, User Avatar */}
-      <div className={`flex items-center space-x-3.5 shrink-0 ${hideGreeting && hideSearch ? "ml-auto" : ""}`}>
-        <div className="text-right hidden xl:block">
-          <p className={`text-[11px] font-medium leading-snug transition-colors duration-300 ${isLight ? "text-purple-950/80" : "text-purple-200/70"}`}>
-            “A certified you,<br />a more capable tomorrow.”
-          </p>
-        </div>
-
-        {/* Theme SquishSwitch Toggle - Only shown when showThemeToggle is true */}
+      {/* Header Right: Harmonized Matte Controls */}
+      <div className={`flex items-center gap-2.5 shrink-0 ${hideGreeting && hideSearch ? "ml-auto" : ""}`}>
         {showThemeToggle && (
           <div
-            className={`flex items-center gap-2 px-2.5 py-1 rounded-full border transition-all duration-300 ${
+            className={`h-[38px] flex items-center gap-2 px-2.5 rounded-full border transition-colors duration-200 ${
               isLight
-                ? "bg-white/80 border-purple-900/15 shadow-xs text-slate-800"
-                : "bg-white/10 border-white/15 text-white/90"
+                ? "bg-white/85 border-black/[0.08] text-slate-800"
+                : "bg-[#141418] border-white/[0.08] text-zinc-300"
             }`}
-            title={`Currently in ${isLight ? "Light Mode (#C5B8D6)" : "Dark Mode (#15062B)"}. Click to toggle.`}
+            title={`Switch to ${isLight ? "dark" : "light"} mode`}
           >
-            <span className="text-xs select-none" aria-hidden="true">
-              {isLight ? "☀️" : "🌙"}
-            </span>
+            {isLight ? (
+              <Sun className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            ) : (
+              <Moon className="w-3.5 h-3.5 text-[#E6CAA4] shrink-0" />
+            )}
             <SquishSwitch
               checked={isLight}
               onChange={toggleTheme}
-              trackColor="#25143D"
-              trackOnColor="#7C3AED"
-              thumbColor="#C4B5FD"
+              trackColor="#1E1E24"
+              trackOnColor="#4C1D95"
+              thumbColor="#E6CAA4"
               thumbOnColor="#FFFFFF"
-              width={52}
-              height={26}
-              radius={13}
+              width={44}
+              height={22}
+              radius={11}
               speed={55}
-              stretch={32}
-              hoverScale={1.05}
-              colorDuration={300}
+              stretch={28}
+              hoverScale={1.04}
+              colorDuration={260}
               ariaLabel="Toggle between light and dark modes"
             />
           </div>
@@ -200,42 +239,50 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {/* Notification Bell */}
         <div className="relative" ref={notificationsRef}>
           <button
+            type="button"
             onClick={() => {
               setShowNotifications(!showNotifications);
               if (unreadNotifications > 0) setUnreadNotifications(0);
             }}
             aria-label="Notifications"
-            className={`relative p-2 rounded-full border transition-colors duration-300 ${
+            className={`relative w-[38px] h-[38px] rounded-full border flex items-center justify-center transition-colors duration-200 cursor-pointer ${
               isLight
-                ? "bg-white/80 hover:bg-white text-slate-800 border-purple-900/15 shadow-xs"
-                : "bg-white/10 hover:bg-white/20 text-white border-white/15"
+                ? "bg-white/85 hover:bg-white text-slate-700 border-black/[0.08]"
+                : "bg-[#141418] hover:bg-[#1C1C22] text-zinc-300 hover:text-white border-white/[0.08]"
             }`}
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <Bell className="w-4 h-4" strokeWidth={1.8} />
             {unreadNotifications > 0 && (
-              <span className={`absolute top-0 right-0 w-4 h-4 text-[9px] font-bold text-white bg-red-500 rounded-full flex items-center justify-center ring-2 ${
-                isLight ? "ring-[#C5B8D6]" : "ring-[#15062B]"
-              }`}>
+              <span
+                className={`absolute -top-0.5 -right-0.5 w-4 h-4 text-[9px] font-bold text-white bg-rose-500 rounded-full flex items-center justify-center ring-2 ${
+                  isLight ? "ring-[#C5B8D6]" : "ring-[#141418]"
+                }`}
+              >
                 {unreadNotifications}
               </span>
             )}
           </button>
 
-          {/* Simple notification dropdown */}
           {showNotifications && (
-            <div className={`absolute right-0 mt-2 w-72 rounded-2xl shadow-xl border p-3 z-50 animate-fade-in transition-all duration-300 ${
-              isLight
-                ? "bg-white border-purple-900/10 text-slate-900 shadow-[0_12px_36px_rgba(76,29,149,0.12)]"
-                : "bg-[#111111] border-white/[0.08] text-white shadow-2xl"
-            }`}>
-              <div className={`flex items-center justify-between pb-2 border-b ${isLight ? "border-purple-100" : "border-white/[0.08]"}`}>
-                <span className={`text-xs font-bold ${isLight ? "text-slate-900" : "text-white"}`}>Notifications</span>
-                <span className={`text-[10px] ${isLight ? "text-slate-500" : "text-neutral-400"}`}>All caught up</span>
+            <div
+              className={`absolute right-0 mt-2.5 w-72 rounded-2xl border p-3.5 z-50 transition-all duration-200 ${
+                isLight
+                  ? "bg-white border-black/[0.08] text-slate-900 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
+                  : "bg-[#111114] border-white/[0.08] text-white shadow-[0_20px_50px_rgba(0,0,0,0.75)]"
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between pb-2.5 border-b ${
+                  isLight ? "border-slate-100" : "border-white/[0.08]"
+                }`}
+              >
+                <span className="text-xs font-semibold">Notifications</span>
+                <span className={`text-[10px] ${isLight ? "text-slate-500" : "text-zinc-400"}`}>
+                  All caught up
+                </span>
               </div>
-              <div className="space-y-2 pt-3 pb-2 text-xs text-center">
-                <p className={`text-[11px] ${isLight ? "text-slate-500" : "text-neutral-400"}`}>
+              <div className="pt-3 pb-1 text-center">
+                <p className={`text-[11px] leading-relaxed ${isLight ? "text-slate-500" : "text-zinc-400"}`}>
                   No new notifications. Progress updates and unlocked checkpoints appear on your course details page.
                 </p>
               </div>
@@ -251,52 +298,33 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         >
           <div
             onClick={() => onNavigate?.("profile")}
-            className={`w-9 h-9 rounded-full overflow-hidden transition-all duration-300 cursor-pointer shadow-md shrink-0 ${
+            className={`w-[38px] h-[38px] rounded-full overflow-hidden transition-all duration-200 cursor-pointer shrink-0 ${
               isProfileHovered
-                ? "ring-2 ring-white/80 shadow-[0_0_16px_rgba(255,255,255,0.3)] scale-105"
-                : "ring-2 ring-white/20 hover:ring-white/50 hover:scale-105 active:scale-95"
+                ? "ring-2 ring-white/60 scale-105"
+                : "ring-1 ring-white/[0.14] hover:ring-white/35 hover:scale-105 active:scale-95"
             }`}
             title={`${displayName} • ${user?.email || "learner@certify.edu"}`}
           >
-            <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-lg" />
+            <UserAvatar user={user} alt={displayName} className="w-full h-full" textClassName="text-[19px]" />
           </div>
 
           <AnimatePresence>
             {isProfileHovered && (
               <motion.div
                 key="header-spotlight-profile-popup"
-                initial={{
-                  opacity: 0,
-                  scale: 0.15,
-                  borderRadius: 28,
-                }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  borderRadius: 20,
-                }}
+                initial={{ opacity: 0, scale: 0.15, borderRadius: 28 }}
+                animate={{ opacity: 1, scale: 1, borderRadius: 20 }}
                 exit={{
                   opacity: 0,
                   scale: 0.15,
                   borderRadius: 28,
-                  transition: {
-                    duration: 0.2,
-                    ease: [0.16, 1, 0.3, 1],
-                  },
+                  transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
                 }}
-                transition={{
-                  type: "spring",
-                  damping: 24,
-                  stiffness: 260,
-                  mass: 0.8,
-                }}
-                style={{
-                  transformOrigin: "top right",
-                }}
+                transition={{ type: "spring", damping: 24, stiffness: 260, mass: 0.8 }}
+                style={{ transformOrigin: "top right" }}
                 className="absolute right-0 top-full mt-2.5 z-50 select-none"
                 data-purpose="header-user-spotlight-profile-card"
               >
-                {/* Invisible hover bridge connecting trigger to popup */}
                 <div
                   className="absolute -top-3 -right-2 -left-2 h-4 pointer-events-auto"
                   aria-hidden="true"
