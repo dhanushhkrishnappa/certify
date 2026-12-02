@@ -81,7 +81,11 @@ export async function honoAuthMiddleware(c: Context, next: Next): Promise<Respon
   const authHeader = c.req.header("authorization");
   const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
 
-  const sessionToken = cookieToken || bearerToken;
+  // CRITICAL ISOLATION RULE: An explicit Authorization: Bearer token ALWAYS takes precedence over
+  // ambient browser cookies so stale cookies from a prior user session can NEVER hijack a newly
+  // registered or logged-in user's requests.
+  const usingBearer = Boolean(bearerToken);
+  const sessionToken = bearerToken || cookieToken;
 
   if (!sessionToken) {
     return c.json(
@@ -91,12 +95,16 @@ export async function honoAuthMiddleware(c: Context, next: Next): Promise<Respon
   }
 
   // Enforce CSRF protection on cookie-authenticated state-changing mutations
-  if (cookieToken && ["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) {
+  if (!usingBearer && cookieToken && ["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) {
     const origin = c.req.header("origin") || c.req.header("referer");
     if (!isAllowedOrigin(origin)) {
       return c.json({ error: "Forbidden: CSRF origin validation failed" }, 403);
     }
   }
+
+  // Prevent edge/browser caches from ever caching or mixing per-user API responses
+  c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
+  c.header("Vary", "Authorization, Cookie");
 
   try {
     // 1. Authoritative Database Session Validation
@@ -123,10 +131,15 @@ export async function honoAuthMiddleware(c: Context, next: Next): Promise<Respon
       return await next();
     }
 
-    // 2. Fallback to Better Auth API session resolution if token is signed/cached
+    // 2. Fallback to Better Auth API session resolution (ONLY using Bearer if Bearer was sent;
+    // never fall back to cookies when an explicit Bearer token failed DB lookup!)
     try {
+      const headersForBa = new Headers(c.req.raw.headers);
+      if (usingBearer) {
+        headersForBa.delete("cookie");
+      }
       const baSession = await auth.api.getSession({
-        headers: c.req.raw.headers,
+        headers: headersForBa,
       });
 
       if (baSession && baSession.user) {

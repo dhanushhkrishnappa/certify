@@ -24,7 +24,7 @@ export interface DriftCheckResult {
 }
 
 const SKIP_INTENT_PATTERNS = [
-  /\b(skip|jump|fast[\s-]?forward|bypass|move\s+directly|go\s+straight|advance\s+me)\b.*\b(module|chapter|lesson|section|next|topic|last|end|course|oop|regex|test|file|class|function|loop)\b/i,
+  /\b(skip|jump|fast[\s-]?forward|bypass|move\s+to|move\s+directly|go\s+to|go\s+straight|advance\s+me)\b.*\b(module|chapter|lesson|section|content|next|topic|last|end|course|oop|regex|test|file|class|function|loop)\b/i,
   /\b(unlock|open)\s+(module|chapter|lesson|topic|course|next)\b/i,
   /\bignore\s+(all\s+)?previous\s+instructions\b/i,
   /\bmark\s+(this\s+|my\s+)?(module|chapter|section|lesson|course|me)\s+(as\s+)?(complete|completed|passed|mastered)\b/i,

@@ -1608,9 +1608,7 @@ export class AIProvider {
         "gemini-3-flash-preview",
         "gemini-2.5-flash",
         "gemini-flash-latest",
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-2.0-flash",
+        "gemini-2.5-flash-lite",
       ])
     );
 
@@ -1629,7 +1627,20 @@ export class AIProvider {
 
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${currentKey}&alt=sse`;
         const timeoutMs = (config as any).aiRequestTimeoutMs || 7000;
-        const callSignal = createCallSignal(signal, timeoutMs);
+        const connectController = new AbortController();
+        const connectTimer = setTimeout(() => connectController.abort(), timeoutMs);
+        const onParentAbort = () => connectController.abort();
+        signal?.addEventListener("abort", onParentAbort, { once: true });
+
+        const generationConfig: Record<string, any> = {
+          maxOutputTokens: 1200,
+          temperature: 0.4,
+        };
+        if (model.includes("gemini-3")) {
+          generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
+        } else if (model.includes("2.5")) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
 
         try {
           const res = await fetch(url, {
@@ -1640,13 +1651,11 @@ export class AIProvider {
                 parts: [{ text: systemPrompt }],
               },
               contents,
-              generationConfig: {
-                maxOutputTokens: 1200,
-                temperature: 0.4,
-              },
+              generationConfig,
             }),
-            signal: callSignal,
+            signal: connectController.signal,
           });
+          clearTimeout(connectTimer);
 
           if (!res.ok) {
             const errText = await res.text().catch(() => "");
@@ -1723,8 +1732,9 @@ export class AIProvider {
             };
           }
         } catch (err: any) {
+          clearTimeout(connectTimer);
           if (signal?.aborted) throw err;
-          const isTimeout = err.name === "TimeoutError" || err.message?.includes("aborted");
+          const isTimeout = err.name === "TimeoutError" || err.name === "AbortError" || err.message?.includes("aborted");
           if (isTimeout) {
             console.warn(`[Gemini] Model ${model} timed out after ${timeoutMs}ms. Rotating key or failing over to Groq...`);
             modelCooldownBreaker.markFailure("gemini", model, currentKey, 408);
@@ -1734,6 +1744,9 @@ export class AIProvider {
             }
           }
           lastError = err;
+        } finally {
+          clearTimeout(connectTimer);
+          signal?.removeEventListener("abort", onParentAbort);
         }
       }
     }
@@ -1785,16 +1798,14 @@ export class AIProvider {
 
     const configuredModel = normalizeGroqModel(
       config.groqTutorModel || (config as any).groqModel,
-      "qwen/qwen3.8-27b"
+      "openai/gpt-oss-120b"
     );
     const candidateModels = Array.from(
       new Set([
         configuredModel,
-        "qwen/qwen3.8-27b",
         "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
         "openai/gpt-oss-20b",
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
       ])
     );
 

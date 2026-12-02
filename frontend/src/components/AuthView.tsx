@@ -169,6 +169,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleGoogleSignIn = async () => {
     setIsLoading(true);
     setErrorMessage("");
+    localStorage.removeItem("certify_token");
+    localStorage.removeItem("certify_user");
+    localStorage.removeItem("certify_enrolled_courses");
     try {
       await authClient.signIn.social({
         provider: "google",

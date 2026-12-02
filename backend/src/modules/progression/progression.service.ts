@@ -451,8 +451,7 @@ export class ProgressionService {
       section.sectionType === "TECHNICAL_MECHANICS" ||
       section.sectionType === "PITFALLS_AND_DEBUGGING";
 
-    const hasComprehensionSignal =
-      nextRatio >= 0.35 || nextTurns >= Math.max(section.minTurns + 1, 2);
+    const hasComprehensionSignal = nextRatio >= 0.35;
     const shouldAutoAdvance =
       isInteractiveSection &&
       nextTurns >= section.minTurns &&

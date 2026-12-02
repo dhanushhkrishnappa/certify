@@ -8,7 +8,8 @@
  *
  * The shims simply proxy to Better Auth's API, ensuring a single code path.
  */
-import { Hono } from "hono";
+import { Hono, Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import crypto from "crypto";
 import { hashPassword } from "better-auth/crypto";
 import { auth } from "../../lib/auth.js";
@@ -18,6 +19,101 @@ import { prisma } from "../../shared/prisma.js";
 import { EmailService } from "../email/email.service.js";
 
 export const authHonoRouter = new Hono();
+
+const SESSION_COOKIE_NAMES = [
+  "certify_session",
+  "certify.session_token",
+  "certify.session_data",
+  "better-auth.session_token",
+  "better-auth.session_data",
+  "__Secure-certify.session_token",
+  "__Secure-certify.session_data",
+  "__Secure-better-auth.session_token",
+];
+
+function isHttpsRequest(c: Context): boolean {
+  const url = c.req.url || "";
+  const proto = c.req.header("x-forwarded-proto") || "";
+  return url.startsWith("https://") || proto.includes("https");
+}
+
+function clearAllAuthCookies(c: Context): void {
+  const secure = isHttpsRequest(c);
+  for (const name of SESSION_COOKIE_NAMES) {
+    if (name.startsWith("__Secure-")) {
+      deleteCookie(c, name, { path: "/", secure: true, sameSite: "None" });
+    } else {
+      deleteCookie(c, name, { path: "/", secure, sameSite: secure ? "None" : "Lax" });
+      deleteCookie(c, name, { path: "/" });
+    }
+  }
+}
+
+function bindSessionCookie(c: Context, token: string): void {
+  clearAllAuthCookies(c);
+  const secure = isHttpsRequest(c);
+  setCookie(c, "certify_session", token, {
+    path: "/",
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "None" : "Lax",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+}
+
+/**
+ * Resolves the authenticated user ID strictly prioritizing explicit Authorization: Bearer tokens
+ * over browser cookies so stale cookies can never override the active client session.
+ */
+async function resolveAuthenticatedUserId(c: Context): Promise<string | undefined> {
+  const authHeader = c.req.header("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+
+  if (bearerToken) {
+    const dbSession = await prisma.session.findUnique({
+      where: { token: bearerToken },
+      select: { userId: true, expiresAt: true },
+    });
+    if (dbSession) {
+      if (dbSession.expiresAt > new Date()) {
+        return dbSession.userId;
+      }
+      await prisma.session.delete({ where: { token: bearerToken } }).catch(() => {});
+      return undefined;
+    }
+
+    const headersWithoutCookie = new Headers(c.req.raw.headers);
+    headersWithoutCookie.delete("cookie");
+    const baBearerSession = await auth.api
+      .getSession({ headers: headersWithoutCookie })
+      .catch(() => null);
+    return baBearerSession?.user?.id;
+  }
+
+  const cookieToken =
+    getCookie(c, "certify_session") ||
+    getCookie(c, "certify.session_token") ||
+    getCookie(c, "better-auth.session_token");
+
+  if (cookieToken) {
+    const dbSession = await prisma.session.findUnique({
+      where: { token: cookieToken },
+      select: { userId: true, expiresAt: true },
+    });
+    if (dbSession) {
+      if (dbSession.expiresAt > new Date()) {
+        return dbSession.userId;
+      }
+      await prisma.session.delete({ where: { token: cookieToken } }).catch(() => {});
+      return undefined;
+    }
+  }
+
+  const baSession = await auth.api
+    .getSession({ headers: c.req.raw.headers })
+    .catch(() => null);
+  return baSession?.user?.id;
+}
 
 // ─── POST /api/v1/auth/register ─────────────────────────────────────────────
 // Initiates registration: Validates inputs, dispatches 6-digit OTP via email.
@@ -181,7 +277,7 @@ authHonoRouter.post(
       }).catch(() => null);
     }
 
-    // 3. Guarantee a valid session token exists
+    // 3. Guarantee a valid session token exists and bind cookie strictly to this user
     let sessionToken = (result as any)?.token ?? "";
     if (!sessionToken) {
       sessionToken = crypto.randomBytes(32).toString("hex");
@@ -194,6 +290,9 @@ authHonoRouter.post(
         },
       });
     }
+
+    bindSessionCookie(c, sessionToken);
+    c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
 
     return c.json({
       message: "Login successful",
@@ -222,35 +321,54 @@ authHonoRouter.post(
 // ─── POST /api/v1/auth/logout ───────────────────────────────────────────────
 authHonoRouter.post("/logout", async (c) => {
   try {
-    await auth.api.signOut({ headers: c.req.raw.headers });
-    return c.json({ message: "Logged out successfully" });
+    const authHeader = c.req.header("authorization");
+    const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+    const rawCookies = [
+      getCookie(c, "certify_session"),
+      getCookie(c, "certify.session_token"),
+      getCookie(c, "better-auth.session_token"),
+    ].filter((v): v is string => Boolean(v));
+
+    const tokensToRevoke = new Set<string>();
+    if (bearerToken) tokensToRevoke.add(bearerToken);
+    for (const raw of rawCookies) {
+      tokensToRevoke.add(raw);
+      const unsigned = raw.split(".")[0];
+      if (unsigned) tokensToRevoke.add(unsigned);
+    }
+
+    if (tokensToRevoke.size > 0) {
+      await prisma.session
+        .deleteMany({
+          where: { token: { in: Array.from(tokensToRevoke) } },
+        })
+        .catch(() => {});
+    }
+
+    const signOutRes = await auth.api
+      .signOut({ headers: c.req.raw.headers, asResponse: true })
+      .catch(() => null);
+    if (signOutRes?.headers) {
+      const setCookies = (signOutRes.headers as any).getSetCookie?.() || [];
+      for (const sc of setCookies) {
+        c.header("Set-Cookie", sc, { append: true });
+      }
+    }
   } catch {
-    return c.json({ message: "Logged out successfully" });
+    // Always clear cookies even if upstream session was already gone
   }
+  clearAllAuthCookies(c);
+  c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
+  return c.json({ message: "Logged out successfully" });
 });
 
 // ─── GET /api/v1/auth/me ────────────────────────────────────────────────────
 authHonoRouter.get("/me", async (c) => {
   try {
-    let session = await auth.api.getSession({ headers: c.req.raw.headers });
-    let userId: string | undefined = session?.user?.id;
+    c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
+    c.header("Vary", "Authorization, Cookie");
 
-    // Fallback: direct session table inspection via bearer token or cookie
-    if (!userId) {
-      const authHeader = c.req.header("authorization");
-      const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
-      const token = bearerToken;
-
-      if (token) {
-        const dbSession = await prisma.session.findUnique({
-          where: { token },
-          select: { userId: true, expiresAt: true },
-        });
-        if (dbSession && dbSession.expiresAt > new Date()) {
-          userId = dbSession.userId;
-        }
-      }
-    }
+    const userId = await resolveAuthenticatedUserId(c);
 
     if (!userId) {
       return c.json({ error: "Not authenticated" }, 401);
@@ -343,22 +461,10 @@ authHonoRouter.put("/profile", honoAuthMiddleware, async (c) => {
 // ─── GET /api/v1/auth/activity ──────────────────────────────────────────────
 authHonoRouter.get("/activity", async (c) => {
   try {
-    let session = await auth.api.getSession({ headers: c.req.raw.headers });
-    let userId: string | undefined = session?.user?.id;
+    c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
+    c.header("Vary", "Authorization, Cookie");
 
-    if (!userId) {
-      const authHeader = c.req.header("authorization");
-      const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
-      if (bearerToken) {
-        const dbSession = await prisma.session.findUnique({
-          where: { token: bearerToken },
-          select: { userId: true, expiresAt: true },
-        });
-        if (dbSession && dbSession.expiresAt > new Date()) {
-          userId = dbSession.userId;
-        }
-      }
-    }
+    const userId = await resolveAuthenticatedUserId(c);
 
     if (!userId) {
       return c.json({ error: "Not authenticated" }, 401);
@@ -720,6 +826,9 @@ authHonoRouter.post(
 
       // Cleanup consumed verification record
       await prisma.verification.delete({ where: { id: record.id } }).catch(() => {});
+
+      bindSessionCookie(c, sessionToken);
+      c.header("Cache-Control", "private, no-store, no-cache, must-revalidate");
 
       return c.json({
         message: "Email verified successfully! Your account is created.",

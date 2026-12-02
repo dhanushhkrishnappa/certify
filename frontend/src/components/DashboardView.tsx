@@ -57,6 +57,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   useEffect(() => {
     let mounted = true;
+    setProgression(null);
+    setCertificates([]);
+    setActivityData(null);
 
     Promise.all([
       api.listCourses().catch(() => ({ courses: [] })),
@@ -76,7 +79,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [_user?.id]);
 
   const activeCourse = courses.find((c) => c.slug === activeSlug) || courses[0];
   const hasCertificate = certificates.length > 0;

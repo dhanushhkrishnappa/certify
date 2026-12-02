@@ -60,8 +60,8 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24 * 7, // 7 days in seconds
     updateAge: 60 * 60 * 24,      // Refresh if used within 24 hours of expiry
     cookieCache: {
-      enabled: true,
-      maxAge: 60 * 5, // 5-minute cache to reduce DB hits
+      enabled: false,
+      maxAge: 0,
     },
   },
 

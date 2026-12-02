@@ -971,7 +971,12 @@ sessionsHonoRouter.post(
         );
       }
 
-      await ProgressionService.ensureInitialized(learningSession.enrollmentId);
+      if (
+        learningSession.enrollment.conceptMasteries.length === 0 ||
+        !learningSession.currentSectionId
+      ) {
+        await ProgressionService.ensureInitialized(learningSession.enrollmentId);
+      }
       const historyChronological = [...learningSession.messages].reverse();
 
       // Sanitize prior history (collapsing any orphaned consecutive user messages from prior aborted connections)
@@ -1140,13 +1145,6 @@ sessionsHonoRouter.post(
             };
           }
         }
-
-        // Update LearnerSkillProfile asynchronously
-        AnalyticsService.recomputeSkillProfile(
-          learningSession.enrollmentId
-        ).catch((e) =>
-          console.warn("[Analytics] Background recompute error:", e?.message)
-        );
       }
 
       // 5. Refresh Criterion Mastery Ledger after this turn's update

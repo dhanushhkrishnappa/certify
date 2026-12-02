@@ -197,4 +197,43 @@ describe("Better Auth Session Authority & Security Middleware", () => {
 
     findUniqueSpy.mockRestore();
   });
+
+  it("prioritizes explicit Authorization Bearer token over stale session cookie to guarantee user isolation", async () => {
+    const staleCookieToken = "stale-user-a-cookie-token";
+    const activeBearerToken = "fresh-user-b-bearer-token";
+
+    vi.spyOn(prisma.session, "findUnique").mockImplementation((async (args: any) => {
+      if (args?.where?.token === activeBearerToken) {
+        return {
+          id: "sess-b",
+          token: activeBearerToken,
+          userId: "user-b-new",
+          expiresAt: new Date(Date.now() + 3600000),
+          user: { id: "user-b-new", email: "userb@certify.edu", fullName: "User B", role: "STUDENT" },
+        } as any;
+      }
+      return {
+        id: "sess-a",
+        token: staleCookieToken,
+        userId: "user-a-old",
+        expiresAt: new Date(Date.now() + 3600000),
+        user: { id: "user-a-old", email: "usera@certify.edu", fullName: "User A", role: "STUDENT" },
+      } as any;
+    }) as any);
+
+    const res = await testApp.request("/protected", {
+      headers: {
+        Cookie: `certify_session=${staleCookieToken}; certify.session_token=${staleCookieToken}.sig`,
+        Authorization: `Bearer ${activeBearerToken}`,
+      },
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.user.id).toBe("user-b-new");
+    expect(body.user.email).toBe("userb@certify.edu");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+
+    vi.restoreAllMocks();
+  });
 });

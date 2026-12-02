@@ -155,10 +155,21 @@ export const AiChat9: React.FC<AiChat9Props> = ({
   // Initialize with clean empty messages by default so the centered welcome screen appears
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
 
-  // Sync messages whenever initialMessages updates (e.g. when session finishes loading or chapter advances)
+  // Sync messages whenever initialMessages or user changes
   useEffect(() => {
     setMessages(initialMessages || []);
   }, [initialMessages]);
+
+  useEffect(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setInputText("");
+    setAttachment(null);
+    setIsGenerating(false);
+    setStreamingMessageId(null);
+  }, [user?.id]);
 
   const [inputText, setInputText] = useState("");
   const [attachment, setAttachment] = useState<ChatAttachment | null>(null);

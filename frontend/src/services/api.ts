@@ -27,6 +27,12 @@ function getHeaders(): HeadersInit {
   return headers;
 }
 
+function clearLocalAuthSession(): void {
+  localStorage.removeItem("certify_token");
+  localStorage.removeItem("certify_user");
+  localStorage.removeItem("certify_enrolled_courses");
+}
+
 export const api = {
   // ─── Auth (Better Auth) ──────────────────────────────────────────────────
 
@@ -35,6 +41,8 @@ export const api = {
    * Stores the returned session token and user in localStorage.
    */
   async login(email: string, password: string): Promise<{ user: User; token: string }> {
+    clearLocalAuthSession();
+
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -72,9 +80,12 @@ export const api = {
       image?: string;
     }
   ): Promise<{ message: string; email: string; user?: User; token?: string }> {
+    clearLocalAuthSession();
+
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({
         email,
         password,
@@ -118,9 +129,12 @@ export const api = {
    * Verify an email address with a 6-digit OTP code.
    */
   async verifyOtp(email: string, otp: string): Promise<{ message: string; emailVerified: boolean; user?: User; token?: string }> {
+    clearLocalAuthSession();
+
     const res = await fetch(`${API_BASE}/auth/verify-otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({ email, otp }),
     });
 
@@ -131,6 +145,9 @@ export const api = {
 
     if (data.token) {
       localStorage.setItem("certify_token", data.token);
+    }
+    if (data.user) {
+      localStorage.setItem("certify_user", JSON.stringify(data.user));
     }
 
     return data;
@@ -215,17 +232,21 @@ export const api = {
   /**
    * Sign out the current session.
    */
-  async logout(): Promise<void> {
+  async logout(explicitToken?: string | null): Promise<void> {
+    const token = explicitToken ?? localStorage.getItem("certify_token");
+    clearLocalAuthSession();
     try {
+      const headers: HeadersInit = { "Content-Type": "application/json" };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       await fetch(`${API_BASE}/auth/logout`, {
         method: "POST",
-        headers: getHeaders(),
+        headers,
         credentials: "include",
       });
       await authClient.signOut().catch(() => {});
     } catch {}
-    localStorage.removeItem("certify_token");
-    localStorage.removeItem("certify_user");
   },
 
   /**
@@ -234,7 +255,11 @@ export const api = {
    */
   async getMe(): Promise<{ user: User }> {
     const res = await fetch(`${API_BASE}/auth/me`, { headers: getHeaders(), credentials: "include" });
-    if (!res.ok) throw new Error("Failed to load user profile");
+    if (!res.ok) {
+      const err: any = new Error("Failed to load user profile");
+      err.status = res.status;
+      throw err;
+    }
     return res.json();
   },
 

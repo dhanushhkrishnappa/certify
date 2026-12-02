@@ -72,9 +72,10 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
 
   // Fetch isolated per-user session context and restore conversation history + live progression state
   const refreshSessionAndProgression = useCallback(
-    async (targetChapterId?: string | null) => {
+    async (targetChapterId?: string | null, isCancelled?: () => boolean) => {
       try {
         const data = await api.getSessionContext(courseSlug);
+        if (isCancelled?.()) return;
         setSessionContext(data);
         if (data.progressionSnapshot) {
           setProgressionSnapshot(data.progressionSnapshot);
@@ -83,6 +84,7 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
         if (targetChapterId && data.session?.chapter?.id !== targetChapterId) {
           try {
             const started = await api.startSession(courseSlug, targetChapterId);
+            if (isCancelled?.()) return;
             if (started?.session) {
               setSessionContext((prev) =>
                 prev
@@ -107,6 +109,7 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
             courseSlug,
             targetChapterId || undefined
           );
+          if (isCancelled?.()) return;
           if (started?.session) {
             setSessionContext((prev) =>
               prev
@@ -120,6 +123,7 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
           }
         }
       } catch (err: any) {
+        if (isCancelled?.()) return;
         console.info("Using local Socratic session:", err?.message || err);
       }
     },
@@ -127,10 +131,14 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
   );
 
   useEffect(() => {
+    let cancelled = false;
     setSessionContext(null);
     setProgressionSnapshot(null);
     setInitialMessages([]);
-    refreshSessionAndProgression(initialChapterId);
+    refreshSessionAndProgression(initialChapterId, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [courseSlug, initialChapterId, user?.id, refreshSessionAndProgression]);
 
   const courseDisplayName =

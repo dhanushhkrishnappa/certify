@@ -161,7 +161,14 @@ const AppContent: React.FC = () => {
           }
         }
       })
-      .catch(() => {
+      .catch((err: any) => {
+        if (err?.status === 401 || err?.status === 404) {
+          localStorage.removeItem("certify_token");
+          localStorage.removeItem("certify_user");
+          localStorage.removeItem("certify_enrolled_courses");
+          setCurrentUser(null);
+          return;
+        }
         if (!token) return; // Unauthenticated guest, remain on landing/auth
         const savedUserStr = localStorage.getItem("certify_user");
         if (savedUserStr) {
@@ -240,15 +247,17 @@ const AppContent: React.FC = () => {
     navigateWithTransition("credential-details");
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const activeToken = localStorage.getItem("certify_token");
     localStorage.removeItem("certify_token");
     localStorage.removeItem("certify_user");
     localStorage.removeItem("certify_enrolled_courses");
     setCurrentUser(null);
     setEnrolledCourseSlugs([]);
     setSelectedChapterId(null);
-    api.logout().catch(() => {});
+    setSelectedCredentialId("");
     navigateWithTransition("landing");
+    await api.logout(activeToken).catch(() => {});
   };
 
   const handleLoginSuccess = (user: User, token: string) => {
@@ -257,6 +266,7 @@ const AppContent: React.FC = () => {
     localStorage.setItem("certify_user", JSON.stringify(user));
     setEnrolledCourseSlugs([]);
     setSelectedChapterId(null);
+    setSelectedCredentialId("");
     setCurrentUser(user);
     navigateWithTransition("dashboard");
   };
@@ -434,8 +444,11 @@ const AppContent: React.FC = () => {
             />
           )}
 
-          {/* Active View Container */}
-          <div className={currentView === "studio" ? "flex-1 min-h-0 h-full flex flex-col overflow-hidden" : isFullscreenWorkflow ? "pt-0" : "pt-2"}>
+          {/* Active View Container — keyed strictly by user ID to guarantee zero cross-user component state bleed */}
+          <div
+            key={currentUser?.id || "anon"}
+            className={currentView === "studio" ? "flex-1 min-h-0 h-full flex flex-col overflow-hidden" : isFullscreenWorkflow ? "pt-0" : "pt-2"}
+          >
             {/* Screen 1: Dashboard */}
             {currentView === "dashboard" && (
               <DashboardView

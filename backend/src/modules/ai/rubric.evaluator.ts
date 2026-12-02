@@ -79,6 +79,10 @@ export class RubricEvaluatorService {
     const isPureGreetingOrCommand =
       /^(hi|hello|hey|yo|ok|okay|thanks|thank you|next|skip|move on|continue|help|\?+)$/i.test(
         text
+      ) ||
+      /^(hi|hello|hey)\s+(there|tutor|ai)\b/i.test(text) ||
+      /\b(skip\s+(this|the)\s+(content|section|chapter|module)|move\s+(to|on\s+to)\s+(the\s+)?(next|last)\s+(module|chapter|section))\b/i.test(
+        text
       );
     const hasTechnicalSignal =
       /`[^`]+`|\b(def|return|print|list|dict|tuple|set|int|float|str|bool|if|elif|else|for|while|try|except|class|self|super|init|import|id|type|len|range|true|false|none|error|mutable|immutable|reference|heap|indent|loop|function|variable|object|memory|slice|index|key|value|inherit|subclass|composition|dunder|venv|yield|generator)\b|[=\[\]{}()<>+\-*/:]/i.test(
@@ -332,10 +336,8 @@ ${learnerText}
         primaryModel,
         "gemini-3-flash-preview",
         "gemini-flash-latest",
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
-        "gemini-2.0-flash",
+        "gemini-2.5-flash-lite",
       ])
     );
 
@@ -347,6 +349,16 @@ ${learnerText}
           continue;
         }
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+        const generationConfig: Record<string, any> = {
+          temperature: 0.0,
+          maxOutputTokens: 900,
+          responseMimeType: "application/json",
+        };
+        if (model.includes("gemini-3")) {
+          generationConfig.thinkingConfig = { thinkingLevel: "minimal" };
+        } else if (model.includes("2.5")) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
 
         try {
           const res = await fetch(endpoint, {
@@ -355,11 +367,7 @@ ${learnerText}
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-              generationConfig: {
-                temperature: 0.0,
-                maxOutputTokens: 900,
-                responseMimeType: "application/json",
-              },
+              generationConfig,
             }),
             signal: AbortSignal.timeout(timeoutMs),
           });
@@ -408,15 +416,14 @@ ${learnerText}
 
     const rawGroqModel = normalizeGroqModel(
       (config as any).groqEvaluatorModel || config.groqModel,
-      "qwen/qwen3.8-27b"
+      "openai/gpt-oss-120b"
     );
     const candidateModels = Array.from(
       new Set([
         rawGroqModel,
-        "qwen/qwen3.8-27b",
         "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
         "openai/gpt-oss-20b",
-        "llama-3.3-70b-versatile",
       ])
     );
 
@@ -793,17 +800,48 @@ ${learnerText}
     } = params;
 
     const newlyDemonstratedStatements: string[] = [];
+    const now = new Date();
+    const criterionIds = Array.from(
+      new Set([
+        ...criteria.map((c) => c.id),
+        ...evaluation.criteriaResults.map((r) => r.criterionId),
+      ])
+    );
 
-    // 1. Upsert each RubricCriterionMastery row
-    for (const item of evaluation.criteriaResults) {
-      const existing = await prisma.rubricCriterionMastery.findUnique({
+    // Batch pre-fetch existing criterion masteries and concept mastery in 2 queries total
+    const [existingCritRows, existingCm] = await Promise.all([
+      prisma.rubricCriterionMastery.findMany({
         where: {
-          enrollmentId_rubricCriterionId: {
+          enrollmentId,
+          rubricCriterionId: { in: criterionIds },
+        },
+      }),
+      prisma.conceptMastery.findUnique({
+        where: {
+          enrollmentId_conceptId: {
             enrollmentId,
-            rubricCriterionId: item.criterionId,
+            conceptId,
           },
         },
+      }),
+    ]);
+
+    const existingCritMap = new Map(
+      existingCritRows.map((row) => [row.rubricCriterionId, row])
+    );
+
+    const txOps: any[] = [];
+    const finalStatusByCritId = new Map<string, { status: string; bestScore: number }>();
+    for (const row of existingCritRows) {
+      finalStatusByCritId.set(row.rubricCriterionId, {
+        status: row.status,
+        bestScore: row.bestScore,
       });
+    }
+
+    // 1. Prepare batched RubricCriterionMastery upserts
+    for (const item of evaluation.criteriaResults) {
+      const existing = existingCritMap.get(item.criterionId);
 
       const prevP = existing?.pCriterion ?? 0.15;
       const isCorrectSignal =
@@ -855,60 +893,55 @@ ${learnerText}
         status = "PARTIAL";
       }
 
-      await prisma.rubricCriterionMastery.upsert({
-        where: {
-          enrollmentId_rubricCriterionId: {
+      finalStatusByCritId.set(item.criterionId, { status, bestScore });
+
+      txOps.push(
+        prisma.rubricCriterionMastery.upsert({
+          where: {
+            enrollmentId_rubricCriterionId: {
+              enrollmentId,
+              rubricCriterionId: item.criterionId,
+            },
+          },
+          update: {
+            status,
+            pCriterion: nextP,
+            latestScore: item.score,
+            bestScore,
+            demonstratedCount: demCount,
+            failedCount: failCount,
+            misconceptionCount: miscCount,
+            lastMisconception:
+              item.verdict === "MISCONCEPTION"
+                ? item.misconceptionTag || item.reasoning
+                : existing?.lastMisconception,
+            lastEvidenceQuote: item.evidenceQuote,
+            lastEvaluatedAt: now,
+          },
+          create: {
             enrollmentId,
             rubricCriterionId: item.criterionId,
+            status,
+            pCriterion: nextP,
+            latestScore: item.score,
+            bestScore: item.score,
+            demonstratedCount: item.verdict === "DEMONSTRATED" ? 1 : 0,
+            failedCount:
+              item.verdict === "MISSING" || item.verdict === "MISCONCEPTION" ? 1 : 0,
+            misconceptionCount: item.verdict === "MISCONCEPTION" ? 1 : 0,
+            lastMisconception:
+              item.verdict === "MISCONCEPTION"
+                ? item.misconceptionTag || item.reasoning
+                : null,
+            lastEvidenceQuote: item.evidenceQuote,
+            lastEvaluatedAt: now,
           },
-        },
-        update: {
-          status,
-          pCriterion: nextP,
-          latestScore: item.score,
-          bestScore,
-          demonstratedCount: demCount,
-          failedCount: failCount,
-          misconceptionCount: miscCount,
-          lastMisconception:
-            item.verdict === "MISCONCEPTION"
-              ? item.misconceptionTag || item.reasoning
-              : existing?.lastMisconception,
-          lastEvidenceQuote: item.evidenceQuote,
-          lastEvaluatedAt: new Date(),
-        },
-        create: {
-          enrollmentId,
-          rubricCriterionId: item.criterionId,
-          status,
-          pCriterion: nextP,
-          latestScore: item.score,
-          bestScore: item.score,
-          demonstratedCount: item.verdict === "DEMONSTRATED" ? 1 : 0,
-          failedCount:
-            item.verdict === "MISSING" || item.verdict === "MISCONCEPTION" ? 1 : 0,
-          misconceptionCount: item.verdict === "MISCONCEPTION" ? 1 : 0,
-          lastMisconception:
-            item.verdict === "MISCONCEPTION"
-              ? item.misconceptionTag || item.reasoning
-              : null,
-          lastEvidenceQuote: item.evidenceQuote,
-          lastEvaluatedAt: new Date(),
-        },
-      });
+        })
+      );
     }
 
     // 2. Update ConceptMastery (both positive AND negative BKT updates!)
-    let cm = await prisma.conceptMastery.findUnique({
-      where: {
-        enrollmentId_conceptId: {
-          enrollmentId,
-          conceptId,
-        },
-      },
-    });
-
-    const currentP = cm?.pMastery ?? 0.15;
+    const currentP = existingCm?.pMastery ?? 0.15;
     let newP = currentP;
 
     if (evaluation.hasCriticalMisconception) {
@@ -940,26 +973,31 @@ ${learnerText}
 
     const newState = BKTService.determineState(newP, true);
 
-    cm = await prisma.conceptMastery.upsert({
-      where: {
-        enrollmentId_conceptId: {
+    txOps.push(
+      prisma.conceptMastery.upsert({
+        where: {
+          enrollmentId_conceptId: {
+            enrollmentId,
+            conceptId,
+          },
+        },
+        update: {
+          pMastery: newP,
+          state: newState,
+          lastAssessedAt: now,
+        },
+        create: {
           enrollmentId,
           conceptId,
+          pMastery: newP,
+          state: newState,
+          lastAssessedAt: now,
         },
-      },
-      update: {
-        pMastery: newP,
-        state: newState,
-        lastAssessedAt: new Date(),
-      },
-      create: {
-        enrollmentId,
-        conceptId,
-        pMastery: newP,
-        state: newState,
-        lastAssessedAt: new Date(),
-      },
-    });
+      })
+    );
+
+    const txResults = await prisma.$transaction(txOps);
+    const cm = txResults[txResults.length - 1];
 
     await prisma.masteryEvidence.create({
       data: {
@@ -978,16 +1016,11 @@ ${learnerText}
       },
     });
 
-    // Compute total demonstrated criteria for this concept
-    const allCritMasteries = await prisma.rubricCriterionMastery.findMany({
-      where: {
-        enrollmentId,
-        rubricCriterionId: { in: criteria.map((c) => c.id) },
-      },
-    });
-    const demonstratedCount = allCritMasteries.filter(
-      (m) => m.status === "DEMONSTRATED" || m.status === "MASTERED" || m.bestScore >= 0.7
-    ).length;
+    // Compute total demonstrated criteria in-memory (saves an extra DB round-trip)
+    const demonstratedCount = criteria.filter((c) => {
+      const m = finalStatusByCritId.get(c.id);
+      return m && (m.status === "DEMONSTRATED" || m.status === "MASTERED" || m.bestScore >= 0.7);
+    }).length;
 
     return {
       conceptPMastery: newP,
