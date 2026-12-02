@@ -42,7 +42,7 @@ const CourseCardMedia: React.FC<{
             decoding="async"
             onLoad={() => setIsLoaded(true)}
             onError={() => setHasError(true)}
-            className={`w-full h-full object-cover select-none pointer-events-none transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.06] group-hover:brightness-110 ${
+            className={`w-full h-full object-cover scale-[1.05] select-none pointer-events-none transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.11] group-hover:brightness-110 ${
               isLoaded ? "opacity-90 group-hover:opacity-100" : "opacity-0"
             }`}
           />
@@ -55,12 +55,12 @@ const CourseCardMedia: React.FC<{
         </div>
       )}
 
-      {/* Multi-stop cinematic vignette dissolving seamlessly into the obsidian card base */}
+      {/* Multi-stop cinematic vignette dissolving top edge glare and melting seamlessly into the obsidian base */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            "linear-gradient(180deg, rgba(14,14,18,0.42) 0%, rgba(14,14,18,0.08) 32%, rgba(14,14,18,0.62) 68%, #0E0E12 98%)",
+            "linear-gradient(180deg, rgba(14,14,18,0.88) 0%, rgba(14,14,18,0.36) 22%, rgba(14,14,18,0.06) 44%, rgba(14,14,18,0.68) 74%, #0E0E12 98%)",
         }}
         aria-hidden="true"
       />
@@ -164,7 +164,7 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
   return (
     <section
       id="courses"
-      className="relative pt-12 sm:pt-16 pb-16 sm:pb-20 px-0 bg-transparent overflow-hidden"
+      className="relative pt-12 sm:pt-16 pb-6 sm:pb-8 px-0 bg-transparent overflow-hidden"
     >
       <style>{`
         @keyframes autoCourseScroll {
@@ -213,9 +213,9 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
         </div>
       </div>
 
-      {/* Infinite Horizontal Marquee Stage with Soft Edge Fade */}
+      {/* Infinite Horizontal Marquee Stage with Soft Edge Fade and generous vertical room for natural shadow falloff */}
       <div
-        className="relative w-full overflow-hidden py-3"
+        className="relative w-full overflow-hidden pt-5 pb-14"
         style={{
           maskImage:
             "linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)",
@@ -228,7 +228,7 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
             <article
               key={`${course.slug}-${idx}`}
               onClick={() => handleNavigateToCourse(course.slug)}
-              className="group relative w-[280px] sm:w-[306px] md:w-[322px] h-[396px] sm:h-[412px] shrink-0 mx-2.5 sm:mx-3.5 rounded-[22px] bg-[#0E0E12] border border-white/[0.09] hover:border-[#E6CAA4]/35 shadow-[0_20px_48px_-18px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.07)] hover:-translate-y-1.5 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden flex flex-col justify-between cursor-pointer"
+              className="group relative w-[280px] sm:w-[306px] md:w-[322px] h-[396px] sm:h-[412px] shrink-0 mx-2.5 sm:mx-3.5 rounded-[22px] bg-[#0E0E12] border border-white/[0.08] hover:border-[#E6CAA4]/30 shadow-[0_14px_34px_-14px_rgba(0,0,0,0.55)] hover:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)] hover:-translate-y-1.5 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden flex flex-col justify-between cursor-pointer"
             >
               {/* Upper Cinematic Full-Bleed Artwork Layer */}
               <CourseCardMedia
@@ -238,9 +238,9 @@ export const DraggableCurriculumCarousel: React.FC<DraggableCurriculumCarouselPr
                 badgeTrack={course.badgeTrack}
               />
 
-              {/* Subtle Hover Specular Rim Glow Inside Card */}
+              {/* Subtle Hover Tint Inside Card */}
               <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none bg-[radial-gradient(circle_at_50%_0%,rgba(230,202,164,0.12)_0%,transparent_55%)]"
+                className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none bg-[radial-gradient(circle_at_50%_20%,rgba(230,202,164,0.07)_0%,transparent_60%)]"
                 aria-hidden="true"
               />
 
