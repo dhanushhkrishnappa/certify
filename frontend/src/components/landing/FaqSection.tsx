@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence, LayoutGroup, MotionConfig } from "motion/react";
-import { Mail, Plus, ArrowUpRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { SpotlightCard } from "../common/SpotlightCard.js";
+import { GmailLogoSvg } from "../common/BrandMailIcons.js";
 
 export interface FaqItem {
   id: string;
@@ -25,7 +26,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "learning",
     question: "How does the Socratic dialogue method evaluate engineering competence?",
     answer:
-      "Instead of simply asking students to select the correct answer, CERTIFY uses guided questions to understand how they think. The AI tutor can ask why a particular approach was chosen, introduce unexpected situations, and ask students to explain their decisions. This helps evaluate their understanding, problem-solving ability, and reasoning rather than just their ability to memorize answers. Assessment is based on defined evaluation criteria, not just the final response.",
+      "Guided questions probe why you chose an approach and introduce unexpected edge cases, evaluating reasoning against defined criteria rather than memorized answers.",
   },
   {
     id: "faq-02",
@@ -33,7 +34,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "learning",
     question: "How does the Oral AI Viva Defense work?",
     answer:
-      "Students explain their solutions and answer questions through a voice-based conversation with an AI tutor. The tutor can ask follow-up questions based on their responses, challenge assumptions, and introduce related problems to check their understanding. The goal is to determine whether students can independently explain and defend what they have learned. Evaluation should focus on technical knowledge and reasoning, not accent or speaking style.",
+      "Students defend their solutions in a voice conversation with follow-up questions that test independent technical reasoning rather than accent or speaking style.",
   },
   {
     id: "faq-03",
@@ -41,7 +42,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "security",
     question: "How is code execution verified for safety and consistency?",
     answer:
-      "Running code from students without proper protection can expose a system to security risks. CERTIFY is designed to execute submitted code in isolated environments with controlled permissions, execution time, and resource limits. Each assessment can use a predefined runtime, dependencies, and test cases so that submissions are evaluated consistently. Untrusted student code should never run directly on the main application server.",
+      "Submissions run inside isolated environments with controlled permissions, timeouts, and predefined test cases so untrusted code never runs on the main server.",
   },
   {
     id: "faq-04",
@@ -49,7 +50,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "security",
     question: "What evidence is made available to employers and academic institutions?",
     answer:
-      "CERTIFY aims to provide more than a simple course-completion certificate. A verified credential can be linked to the course completed, learning outcomes, assessment results, practical evaluations, and the date of achievement. A unique credential ID and verification page can help institutions and employers confirm its authenticity. Personal learning records should only be shared with the student's permission.",
+      "Verified credentials link the completed course, outcomes, assessment results, practical evaluations, and date via a unique ID—shared only with student permission.",
   },
   {
     id: "faq-05",
@@ -57,7 +58,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "security",
     question: "What cryptographic methods protect the issued credentials?",
     answer:
-      "CERTIFY's planned credential-verification system uses digital signatures and unique credential identifiers to help prevent forged certificates. A cryptographic hash can reveal whether credential data has been changed, while a digital signature helps verify that it was issued by an authorized CERTIFY signing key. Verification should also support invalidation of credentials when necessary. The exact cryptographic algorithms and credential standards will be documented as the implementation is finalized.",
+      "Unique credential IDs, tamper-evident hashes, and authorized CERTIFY digital signatures verify authenticity, with support for invalidating credentials when required.",
   },
   {
     id: "faq-06",
@@ -65,7 +66,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "learning",
     question: "What role does Bayesian Knowledge Tracing (BKT) play in learning?",
     answer:
-      "Bayesian Knowledge Tracing estimates how likely a student is to understand a particular concept based on their previous attempts. A correct or incorrect response updates this estimate while accounting for factors such as guessing and careless mistakes. Instead of treating the entire course as one score, CERTIFY can track mastery at the individual concept level. This helps identify topics that need more practice and guides the student's next learning steps. The estimate is a learning indicator, not absolute proof of mastery.",
+      "BKT updates concept-level mastery estimates after each attempt—accounting for guesses and slips—to guide targeted practice instead of relying on one course score.",
   },
   {
     id: "faq-07",
@@ -73,7 +74,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "platform",
     question: "What is the required workflow to access the AI Learning Studio?",
     answer:
-      "Students first sign in and enroll in an available course. They begin with a baseline assessment that helps identify their existing knowledge. They can then follow structured modules, practise questions at different difficulty levels, and use the AI tutor to understand difficult concepts. Their progress is tracked as they learn. Once they meet the required assessment criteria, they can attempt the final evaluation and become eligible for certification.",
+      "Sign in, enroll, complete a baseline check, and progress through modules, multi-level practice, and AI tutoring until eligible for final evaluation and certification.",
   },
   {
     id: "faq-08",
@@ -81,7 +82,7 @@ const CERTIFY_FAQ_ITEMS: FaqItem[] = [
     category: "platform",
     question: "Can academic departments or enterprises license the CERTIFY platform?",
     answer:
-      "CERTIFY is being designed to support both individual learners and institutional learning programmes. Academic departments could use structured courses, assessments, and student progress reports to support their existing teaching process. Enterprises could use it to organize technical training and evaluate employee skills. Institutional pilots, course customization, and licensing options are part of the planned direction, with specific pricing and integration arrangements to be finalized.",
+      "Academic departments and enterprises can leverage structured courses, evaluations, and progress reports, with institutional pilots and licensing options planned.",
   },
 ];
 
@@ -180,15 +181,13 @@ export const FaqSection: React.FC = () => {
           </div>
 
           <motion.span
-            animate={{ rotate: isOpen ? 45 : 0 }}
-            transition={{ type: "spring", stiffness: 400, damping: 26 }}
-            className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors duration-200 ${
-              isOpen
-                ? "bg-[#EAE6DF] border-transparent text-[#0B0B0E]"
-                : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
+            animate={{ rotate: isOpen ? 180 : 0 }}
+            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+            className={`shrink-0 mt-1 transition-colors duration-200 ${
+              isOpen ? "text-[#E6CAA4]" : "text-zinc-500"
             }`}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <ChevronDown className="w-3.5 h-3.5" />
           </motion.span>
         </button>
 
@@ -199,7 +198,7 @@ export const FaqSection: React.FC = () => {
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               className="overflow-hidden relative z-10"
             >
               <motion.div
@@ -207,9 +206,9 @@ export const FaqSection: React.FC = () => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, delay: 0.03, ease: [0.16, 1, 0.3, 1] }}
-                className="px-4 pb-4"
+                className="px-4 pb-3.5"
               >
-                <div className="pt-2.5 pl-6 border-t border-white/[0.06] font-['Inter',sans-serif] text-[12.5px] text-zinc-300/85 leading-[1.65]">
+                <div className="pt-2 pl-6 border-t border-white/[0.06] font-['Inter',sans-serif] text-[12.5px] text-zinc-300/85 leading-[1.6]">
                   {item.answer}
                 </div>
               </motion.div>
@@ -301,11 +300,10 @@ export const FaqSection: React.FC = () => {
                   <div className="pt-3 border-t border-white/[0.07]">
                     <a
                       href="mailto:contact@certify.edu?subject=Academic%20%26%20Institutional%20Inquiry"
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white hover:bg-[#EAE6DF] text-[#0B0B0E] font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[12.5px] tracking-wide transition-colors duration-150 cursor-pointer group/btn"
+                      className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-white hover:bg-[#EAE6DF] text-[#0B0B0E] font-['Plus_Jakarta_Sans',sans-serif] font-semibold text-[12.5px] tracking-wide transition-colors duration-150 cursor-pointer"
                     >
-                      <Mail className="w-3.5 h-3.5 text-[#0B0B0E]" />
+                      <GmailLogoSvg className="w-4 h-auto shrink-0" />
                       <span>Contact CERTIFY Team</span>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-600 transition-transform duration-200 group-hover/btn:translate-x-0.5 group-hover/btn:-translate-y-0.5" />
                     </a>
                   </div>
                 </div>
