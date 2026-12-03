@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useMemo } from "react";
+import { ActivityCalendar, type Activity } from "react-activity-calendar";
+import "react-activity-calendar/tooltips.css";
 import type {
   User,
   CourseCatalogItem,
@@ -34,22 +36,27 @@ interface UserActivityData {
 
 const cleanTitle = (t?: string | null) => (t ? t.replace(/^\*+\s*/, "").trim() : "");
 
-const HEATMAP_CELL_CLASSES = {
-  light: [
-    "bg-slate-200/75",
-    "bg-emerald-200",
-    "bg-emerald-400",
-    "bg-emerald-600",
-    "bg-emerald-700",
-  ],
-  dark: [
-    "bg-white/[0.06]",
-    "bg-[#163B2F]",
-    "bg-[#1F634C]",
-    "bg-[#2AA076]",
-    "bg-[#4ADE80]",
-  ],
-} as const;
+const CALENDAR_WEEKS = 22;
+
+// Exact GitHub contribution theme from react-github-calendar
+const GITHUB_CALENDAR_THEME = {
+  light: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"],
+  dark: ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"],
+};
+
+const formatActivityTooltip = (activity: Activity) => {
+  const [y, m, day] = activity.date.split("-").map(Number);
+  const formatted = new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  if (activity.count === 0) {
+    return `No contributions on ${formatted}`;
+  }
+  return `${activity.count} ${activity.count === 1 ? "contribution" : "contributions"} on ${formatted}`;
+};
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   user: _user,
@@ -127,37 +134,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const allChaptersCompleted = totalChapters > 0 && completedChapters >= totalChapters;
   const isFullyCertified = hasCertificate || allChaptersCompleted;
 
-  const displayMatrix = useMemo(() => {
-    if (activityData?.matrix && activityData.matrix.length > 0) {
-      return activityData.matrix;
+  const calendarData = useMemo<Activity[]>(() => {
+    const countMap = new Map<string, { count: number; level: number }>();
+    if (activityData?.matrix) {
+      for (const week of activityData.matrix) {
+        for (const cell of week) {
+          if (cell.date) {
+            countMap.set(cell.date, { count: cell.count, level: cell.level });
+          }
+        }
+      }
     }
-    return Array.from({ length: 16 }, () =>
-      Array.from({ length: 7 }, () => ({
-        date: "",
-        dateStr: "",
-        count: 0,
-        level: 0,
-      }))
-    );
+
+    const totalDays = CALENDAR_WEEKS * 7;
+    const now = new Date();
+    const entries: Activity[] = [];
+
+    for (let i = totalDays - 1; i >= 0; i--) {
+      const d = new Date(now);
+      d.setUTCDate(now.getUTCDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      const found = countMap.get(iso);
+      const count = found?.count ?? 0;
+      const rawLevel = found?.level ?? 0;
+      const level = Math.min(4, Math.max(0, rawLevel)) as 0 | 1 | 2 | 3 | 4;
+      entries.push({ date: iso, count, level });
+    }
+
+    return entries;
   }, [activityData]);
 
   const currentStreak = activityData?.currentStreak ?? 0;
   const longestStreak = activityData?.longestStreak ?? 0;
   const totalContributions = activityData?.totalContributions ?? 0;
-
-  const monthLabels = useMemo(() => {
-    const indices = [0, 5, 10, Math.max(0, displayMatrix.length - 1)];
-    const labels = indices.map((idx) => {
-      const sample = displayMatrix[idx]?.[0]?.dateStr;
-      return sample ? sample.split(" ")[0] : "";
-    });
-    if (labels.every(Boolean)) return labels;
-    const now = new Date();
-    return [-3, -2, -1, 0].map((offset) => {
-      const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-      return d.toLocaleDateString("en-US", { month: "short" });
-    });
-  }, [displayMatrix]);
 
   // Surface tokens seamlessly matched to custom studio artwork backgrounds
   const heroSurface = isLight
@@ -180,12 +189,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const bodyText = isLight ? "text-slate-600" : "text-zinc-400";
   const kickerAccent = isLight ? "text-[#4C1D95]" : "text-[#E6CAA4]";
   const dividerColor = isLight ? "border-black/[0.07]" : "border-white/[0.07]";
-  const cellPalette = isLight ? HEATMAP_CELL_CLASSES.light : HEATMAP_CELL_CLASSES.dark;
+  const calendarText = isLight ? "text-[#24292f]" : "text-[#c9d1d9]";
 
   return (
     <div className="space-y-4 pb-10" data-purpose="main-dashboard-body">
       {/* ROW 1: Standout Python Card (8 cols) + Compact Practice Activity (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         {/* CARD 1: PYTHON HERO */}
         <section
           aria-label="Active Track Overview"
@@ -342,50 +351,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          {/* Crisp Fixed-Size Mini Heatmap (10px x 10px tiles, compact & sharp) */}
-          <div className="flex flex-col items-center">
-            <div className="w-[205px]">
-              <div className={`flex items-center justify-between font-mono text-[9.5px] mb-1.5 ${mutedText}`}>
-                {monthLabels.map((m, idx) => (
-                  <span key={`${m}-${idx}`}>{m}</span>
-                ))}
-              </div>
-
-              <div className="flex items-start gap-[3px]">
-                {displayMatrix.map((week, wIdx) => (
-                  <div key={wIdx} className="flex flex-col gap-[3px]">
-                    {week.map((cell, dIdx) => {
-                      const levelClass = cellPalette[Math.min(4, Math.max(0, cell.level))];
-                      return (
-                        <div
-                          key={dIdx}
-                          title={
-                            cell.dateStr
-                              ? `${cell.dateStr}: ${
-                                  cell.count > 0 ? `${cell.count} interactions` : "No activity"
-                                }`
-                              : "No activity"
-                          }
-                          className={`w-[10px] h-[10px] rounded-[2px] transition-opacity duration-150 hover:opacity-80 ${levelClass}`}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Compact Footer */}
-          <div className={`flex items-center justify-between pt-3 mt-3.5 border-t ${dividerColor} font-['Inter',sans-serif] text-[10.5px] ${mutedText}`}>
-            <span>16-week log</span>
-            <div className="flex items-center gap-1">
-              <span>Less</span>
-              {cellPalette.slice(0, 4).map((cls, idx) => (
-                <span key={idx} className={`w-2 h-2 rounded-[2px] inline-block ${cls}`} />
-              ))}
-              <span>More</span>
-            </div>
+          {/* GitHub Contributions Calendar (react-github-calendar style & theme-adaptive) */}
+          <div className={`certify-github-calendar w-full max-w-[440px] mx-auto xl:max-w-none pt-1 ${calendarText}`}>
+            <ActivityCalendar
+              data={calendarData}
+              colorScheme={isLight ? "light" : "dark"}
+              theme={GITHUB_CALENDAR_THEME}
+              blockSize={12}
+              blockMargin={3}
+              blockRadius={2}
+              fontSize={12}
+              maxLevel={4}
+              showWeekdayLabels={false}
+              showMonthLabels={true}
+              showTotalCount={true}
+              showColorLegend={true}
+              labels={{
+                totalCount: `{{count}} contributions in ${CALENDAR_WEEKS} wks`,
+                legend: {
+                  less: "Less",
+                  more: "More",
+                },
+              }}
+              tooltips={{
+                activity: {
+                  withArrow: true,
+                  text: formatActivityTooltip,
+                },
+                colorLegend: {
+                  withArrow: true,
+                  text: (level) =>
+                    level === 0 ? "No contributions" : `Activity intensity level ${level} of 4`,
+                },
+              }}
+            />
           </div>
         </section>
       </div>

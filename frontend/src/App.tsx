@@ -19,7 +19,7 @@ import { api } from "./services/api.js";
 import { authClient } from "./lib/authClient.js";
 import type { User } from "./types/index.js";
 import { prefersReducedMotion } from "./motion/motionVocabulary.js";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { ThemeProvider, useTheme } from "./context/ThemeContext.js";
 
 export type CertifyView =
@@ -94,11 +94,13 @@ const AppContent: React.FC = () => {
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<"signin" | "signup">("signin");
   const [enrolledCourseSlugs, setEnrolledCourseSlugs] = useState<string[]>([]);
+  const [headerSearchQuery, setHeaderSearchQuery] = useState("");
 
   /**
    * Navigation with View Transition API and instant fallback
    */
   const navigateWithTransition = (newView: CertifyView) => {
+    setHeaderSearchQuery("");
     if (
       typeof document !== "undefined" &&
       "startViewTransition" in document &&
@@ -398,11 +400,13 @@ const AppContent: React.FC = () => {
           currentView === "studio" ? "opacity-0" : ""
         }`}
         style={{
-          backgroundImage: "url('/doodle-bg.webp'), url('/doodle-bg.png')",
-          backgroundRepeat: "repeat",
-          backgroundSize: "850px auto",
-          opacity: currentView === "studio" ? 0 : theme === "light" ? 0.09 : 0.075,
-          filter: theme === "light" ? "contrast(1.15)" : "invert(1) brightness(1.35) contrast(1.1)",
+          backgroundImage: "url('/doodle-bg.webp')",
+          backgroundRepeat: "no-repeat",
+          backgroundSize: "cover",
+          backgroundPosition: "center center",
+          transform: "scale(1.02)",
+          opacity: currentView === "studio" ? 0 : theme === "light" ? 0.035 : 0.032,
+          filter: theme === "light" ? "contrast(1.25)" : "invert(1) contrast(1.4) brightness(0.95)",
           mixBlendMode: theme === "light" ? "multiply" : "screen",
         }}
         aria-hidden="true"
@@ -432,7 +436,7 @@ const AppContent: React.FC = () => {
           className={
             currentView === "studio"
               ? "p-0 w-full h-full min-h-0 flex flex-col overflow-hidden bg-[#030304]"
-              : currentView === "settings" || currentView === "profile"
+              : currentView === "settings" || currentView === "profile" || currentView === "catalog"
               ? "p-6 md:p-8 w-full min-h-screen"
               : "p-6 md:p-8 max-w-[1600px] mx-auto min-h-screen"
           }
@@ -445,7 +449,8 @@ const AppContent: React.FC = () => {
               user={currentUser}
               hideGreeting={currentView === "course-details" || currentView === "settings" || currentView === "profile"}
               hideSearch={currentView === "dashboard" || currentView === "settings" || currentView === "profile"}
-              onSearch={(q) => console.log("Searching:", q)}
+              searchValue={headerSearchQuery}
+              onSearch={setHeaderSearchQuery}
               onNavigate={(view) => navigateWithTransition(view as CertifyView)}
               onLogout={handleLogout}
               showThemeToggle={currentView === "dashboard"}
@@ -471,6 +476,8 @@ const AppContent: React.FC = () => {
             {currentView === "catalog" && (
               <CatalogView
                 user={currentUser}
+                searchQuery={headerSearchQuery}
+                onClearSearch={() => setHeaderSearchQuery("")}
                 onSelectCourse={handleViewCourseDetails}
                 onViewCourseDetails={handleViewCourseDetails}
               />
@@ -592,7 +599,9 @@ const AppContent: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <ThemeProvider>
-      <AppContent />
+      <MotionConfig reducedMotion="user">
+        <AppContent />
+      </MotionConfig>
     </ThemeProvider>
   );
 };

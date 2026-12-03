@@ -144,8 +144,16 @@ h1, h2, h3, h4, h5, h6, p, span, a, button, input, label, div, nav, aside {
 }
 
 .font-chat {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-feature-settings: "ss01", "cv02", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-chat-prose {
+  font-family: 'Newsreader', Georgia, serif !important;
+  font-optical-sizing: auto;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -563,4 +571,37 @@ html.lenis body {
   ::view-transition-new(root) {
     animation: none !important;
   }
+}
+
+/* ==========================================================================
+   REACT GITHUB CALENDAR INTEGRATION
+   ========================================================================== */
+.certify-github-calendar .react-activity-calendar {
+  width: 100% !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.certify-github-calendar .react-activity-calendar__scroll-container {
+  width: 100%;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}
+
+.certify-github-calendar .react-activity-calendar__calendar {
+  width: 100%;
+  height: auto;
+}
+
+.certify-github-calendar .react-activity-calendar__footer {
+  width: 100%;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.react-activity-calendar__tooltip {
+  z-index: 60;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12px !important;
+  border-radius: 6px !important;
+  padding: 5px 8px !important;
 }

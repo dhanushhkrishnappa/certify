@@ -552,8 +552,8 @@ authHonoRouter.get("/activity", async (c) => {
       }
     });
 
-    // 2. Generate 16 weeks (112 days) up to today
-    const weeks = 16;
+    // 2. Generate 22 weeks (154 days) up to today
+    const weeks = 22;
     const daysPerWeek = 7;
     const totalDays = weeks * daysPerWeek;
     const now = new Date();

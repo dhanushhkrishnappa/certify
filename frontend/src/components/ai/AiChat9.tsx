@@ -1,17 +1,18 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   Check,
   ArrowUp,
-  Square,
   Copy,
   CheckCheck,
   RotateCcw,
   FileCode,
   X,
   ArrowLeft,
-  Plus,
+  Paperclip,
 } from "lucide-react";
 import type { User } from "../../types/index.js";
+import ThoughtLine from "./ThoughtLine.js";
 
 export interface AIModel {
   id: string;
@@ -32,12 +33,53 @@ export interface ChatAttachment {
   content?: string;
 }
 
+export interface ThoughtTrace {
+  working: boolean;
+  steps: string[];
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   timestamp?: string;
   attachment?: ChatAttachment;
+  thought?: ThoughtTrace;
+}
+
+function deriveThoughtTraceSteps(
+  promptText: string,
+  hasAttachment: boolean,
+  topicLabel: string
+): [string, string, string] {
+  const normalized = promptText.toLowerCase();
+  const looksLikeCode =
+    hasAttachment ||
+    /(`|def |class |function |import |return |print\(|=>|error|exception|traceback|bug|\(\))/.test(normalized);
+
+  const step1 = hasAttachment
+    ? "Inspecting attached code & prompt"
+    : "Reading prompt & chapter context";
+  const step2 = looksLikeCode
+    ? "Tracing execution & edge cases"
+    : `Checking ${topicLabel} rubric`;
+  const step3 = "Formulating Socratic response";
+
+  return [step1, step2, step3];
+}
+
+function nextWordStep(fullText: string, index: number): number {
+  if (index >= fullText.length) return fullText.length;
+  let pos = index;
+  while (pos < fullText.length && /\s/.test(fullText[pos])) {
+    pos++;
+  }
+  let wordChars = 0;
+  while (pos < fullText.length && !/\s/.test(fullText[pos]) && wordChars < 24) {
+    pos++;
+    wordChars++;
+  }
+  return Math.max(index + 1, pos);
 }
 
 export const CHAT_MODELS: AIModel[] = [
@@ -124,7 +166,6 @@ export interface AiChat9Props {
   user?: User | null;
   initialMessages?: ChatMessage[];
   progressionBar?: React.ReactNode;
-  progressionActionBanner?: React.ReactNode;
   onExit?: () => void;
   onNewChat?: () => void;
   onSendMessage?: (message: string, model: AIModel, effort: ReasoningEffort) => Promise<string | void>;
@@ -143,7 +184,6 @@ export const AiChat9: React.FC<AiChat9Props> = ({
   user,
   initialMessages = [],
   progressionBar,
-  progressionActionBanner,
   onExit,
   onNewChat,
   onSendMessage,
@@ -155,26 +195,11 @@ export const AiChat9: React.FC<AiChat9Props> = ({
   // Initialize with clean empty messages by default so the centered welcome screen appears
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
 
-  // Sync messages whenever initialMessages or user changes
-  useEffect(() => {
-    setMessages(initialMessages || []);
-  }, [initialMessages]);
-
-  useEffect(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setInputText("");
-    setAttachment(null);
-    setIsGenerating(false);
-    setStreamingMessageId(null);
-  }, [user?.id]);
-
   const [inputText, setInputText] = useState("");
   const [attachment, setAttachment] = useState<ChatAttachment | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -185,6 +210,53 @@ export const AiChat9: React.FC<AiChat9Props> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const thoughtTimersRef = useRef<number[]>([]);
+  const wordRevealTimerRef = useRef<number | null>(null);
+  const bufferedTextRef = useRef<string>("");
+  const revealedPosRef = useRef<number>(0);
+  const streamDoneRef = useRef<boolean>(false);
+  const activeGenIdRef = useRef<string | null>(null);
+
+  const clearThoughtTimers = useCallback(() => {
+    thoughtTimersRef.current.forEach((id) => window.clearTimeout(id));
+    thoughtTimersRef.current = [];
+  }, []);
+
+  const stopWordRevealTimer = useCallback(() => {
+    if (wordRevealTimerRef.current !== null) {
+      window.clearInterval(wordRevealTimerRef.current);
+      wordRevealTimerRef.current = null;
+    }
+  }, []);
+
+  // Sync messages whenever initialMessages or user changes
+  useEffect(() => {
+    setMessages(initialMessages || []);
+  }, [initialMessages]);
+
+  useEffect(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    clearThoughtTimers();
+    stopWordRevealTimer();
+    activeGenIdRef.current = null;
+    bufferedTextRef.current = "";
+    revealedPosRef.current = 0;
+    streamDoneRef.current = false;
+    setInputText("");
+    setAttachment(null);
+    setIsGenerating(false);
+    setStreamingMessageId(null);
+  }, [user?.id, clearThoughtTimers, stopWordRevealTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearThoughtTimers();
+      stopWordRevealTimer();
+    };
+  }, [clearThoughtTimers, stopWordRevealTimer]);
 
   // Resolved user display name
   const resolvedFirstName = useMemo(() => {
@@ -217,20 +289,18 @@ export const AiChat9: React.FC<AiChat9Props> = ({
     return () => clearInterval(timer);
   }, [cycleNextPrompt]);
 
-  const currentGreeting = useMemo(() => {
-    const template = ROTATING_PROMPT_TEMPLATES[promptIndex];
-    return `${template}, ${resolvedFirstName}?`;
-  }, [promptIndex, resolvedFirstName]);
-
   // Scroll smoothly inside the bounded chat viewport whenever messages update
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (el && messages.length > 0) {
-      el.scrollTo({
-        top: el.scrollHeight,
-        behavior: streamingMessageId ? "auto" : "smooth",
-      });
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (!streamingMessageId || distanceFromBottom < 200) {
+        el.scrollTo({
+          top: el.scrollHeight,
+          behavior: streamingMessageId ? "auto" : "smooth",
+        });
+      }
     }
   }, [messages, streamingMessageId]);
 
@@ -250,18 +320,71 @@ export const AiChat9: React.FC<AiChat9Props> = ({
   };
 
   const handleStopGeneration = () => {
+    clearThoughtTimers();
+    stopWordRevealTimer();
+    activeGenIdRef.current = null;
+    streamDoneRef.current = true;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    if (streamingMessageId) {
+      const targetId = streamingMessageId;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === targetId && m.thought
+            ? { ...m, thought: { ...m.thought, working: false } }
+            : m
+        )
+      );
+    }
     setIsGenerating(false);
     setStreamingMessageId(null);
+  };
+
+  const startWordRevealLoop = (targetId: string, signal: AbortSignal) => {
+    if (wordRevealTimerRef.current !== null) return;
+    wordRevealTimerRef.current = window.setInterval(() => {
+      if (signal.aborted || activeGenIdRef.current !== targetId) {
+        stopWordRevealTimer();
+        return;
+      }
+
+      const fullText = bufferedTextRef.current;
+      const curPos = revealedPosRef.current;
+
+      if (curPos < fullText.length) {
+        const nextPos = nextWordStep(fullText, curPos);
+        revealedPosRef.current = nextPos;
+        const nextSlice = fullText.slice(0, nextPos);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === targetId
+              ? {
+                  ...m,
+                  content: nextSlice,
+                  thought: m.thought ? { ...m.thought, working: false } : undefined,
+                }
+              : m
+          )
+        );
+      } else if (streamDoneRef.current) {
+        stopWordRevealTimer();
+        activeGenIdRef.current = null;
+        setIsGenerating(false);
+        setStreamingMessageId(null);
+        abortControllerRef.current = null;
+      }
+    }, 45);
   };
 
   const handleSendPrompt = async (promptToSend: string, customAttachment?: ChatAttachment | null) => {
     const text = promptToSend.trim();
     const fileAttach = customAttachment !== undefined ? customAttachment : attachment;
     if ((!text && !fileAttach) || isGenerating) return;
+
+    clearThoughtTimers();
+    stopWordRevealTimer();
 
     const userMessageId = `user-${Date.now()}`;
     const userMessage: ChatMessage = {
@@ -271,45 +394,89 @@ export const AiChat9: React.FC<AiChat9Props> = ({
       attachment: fileAttach || undefined,
     };
 
-    setMessages((prev) => [...prev, userMessage]);
-    setInputText("");
-    setAttachment(null);
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-    }
+    const topicLabel = initialTitle || courseTitle || "curriculum";
+    const [step1, step2, step3] = deriveThoughtTraceSteps(text, Boolean(fileAttach), topicLabel);
 
     const assistantMessageId = `asst-${Date.now()}`;
     const newAssistantMessage: ChatMessage = {
       id: assistantMessageId,
       role: "assistant",
       content: "",
+      thought: {
+        working: true,
+        steps: [step1],
+      },
     };
 
-    setMessages((prev) => [...prev, newAssistantMessage]);
+    bufferedTextRef.current = "";
+    revealedPosRef.current = 0;
+    streamDoneRef.current = false;
+    activeGenIdRef.current = assistantMessageId;
+
+    setMessages((prev) => [...prev, userMessage, newAssistantMessage]);
+    setInputText("");
+    setAttachment(null);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+
     setIsGenerating(true);
     setStreamingMessageId(assistantMessageId);
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
+    const appendThoughtStep = (stepText: string) => {
+      if (abortController.signal.aborted) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMessageId && m.thought && m.thought.working
+            ? {
+                ...m,
+                thought: {
+                  ...m.thought,
+                  steps: m.thought.steps.includes(stepText)
+                    ? m.thought.steps
+                    : [...m.thought.steps, stepText],
+                },
+              }
+            : m
+        )
+      );
+    };
+
+    thoughtTimersRef.current = [
+      window.setTimeout(() => appendThoughtStep(step2), 360),
+      window.setTimeout(() => appendThoughtStep(step3), 820),
+    ];
+
     let hasStreamedToken = false;
+
+    const enqueueResponseText = (chunk: string) => {
+      if (abortController.signal.aborted || !chunk) return;
+      if (!hasStreamedToken) {
+        clearThoughtTimers();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMessageId && m.thought
+              ? { ...m, thought: { ...m.thought, working: false } }
+              : m
+          )
+        );
+      }
+      hasStreamedToken = true;
+      bufferedTextRef.current += chunk;
+      startWordRevealLoop(assistantMessageId, abortController.signal);
+    };
 
     // 1. Try real-time streaming from backend Socratic LLM + pgvector RAG
     if (onStreamMessage) {
       try {
-        let accumulated = "";
         const historyForStream = messages.map((m) => ({ role: m.role, content: m.content }));
         await onStreamMessage(
           text,
           historyForStream,
-          (chunk: string) => {
-            if (abortController.signal.aborted) return;
-            hasStreamedToken = true;
-            accumulated += chunk;
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantMessageId ? { ...m, content: accumulated } : m))
-            );
-          },
+          enqueueResponseText,
           abortController.signal
         );
       } catch (err: any) {
@@ -318,35 +485,40 @@ export const AiChat9: React.FC<AiChat9Props> = ({
     } else if (onSendMessage) {
       try {
         const reply = await onSendMessage(text, selectedModel, reasoningEffort);
-        if (reply) {
-          hasStreamedToken = true;
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantMessageId ? { ...m, content: reply } : m))
-          );
+        if (reply && !abortController.signal.aborted) {
+          enqueueResponseText(reply);
         }
       } catch (err: any) {
         console.warn("[AiChat9] onSendMessage error:", err?.message || err);
       }
     }
 
+    clearThoughtTimers();
+
     // 2. If stream was unreachable or failed:
     if (!hasStreamedToken && !abortController.signal.aborted) {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantMessageId
-            ? {
-                ...m,
-                content:
-                  "⚠️ Unable to reach the Socratic AI tutor. Please verify your connection or refresh the page.",
-              }
-            : m
-        )
+      enqueueResponseText(
+        "⚠️ Unable to reach the Socratic AI tutor. Please verify your connection or refresh the page."
       );
     }
 
-    setIsGenerating(false);
-    setStreamingMessageId(null);
-    abortControllerRef.current = null;
+    streamDoneRef.current = true;
+
+    if (abortController.signal.aborted) {
+      stopWordRevealTimer();
+      activeGenIdRef.current = null;
+      setIsGenerating(false);
+      setStreamingMessageId(null);
+      abortControllerRef.current = null;
+    } else if (
+      wordRevealTimerRef.current === null &&
+      revealedPosRef.current >= bufferedTextRef.current.length
+    ) {
+      activeGenIdRef.current = null;
+      setIsGenerating(false);
+      setStreamingMessageId(null);
+      abortControllerRef.current = null;
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -378,81 +550,168 @@ export const AiChat9: React.FC<AiChat9Props> = ({
   };
 
   /**
-   * Minimal, rich matte-black composer pinned cleanly inside the chatbox
+   * Creative, tactile, responsive studio prompt composer
    */
-  const renderComposer = () => (
-    <div className="w-full relative">
-      <div className="w-full rounded-2xl bg-[#111113] border border-white/[0.11] focus-within:border-white/30 focus-within:shadow-[0_0_0_3px_rgba(255,255,255,0.05)] transition-all duration-200 px-5 py-3.5 shadow-[0_10px_32px_rgba(0,0,0,0.5)]">
-        {/* Active Attachment Badge */}
-        {attachment && (
-          <div className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-lg bg-[#19191c] border border-white/[0.12] w-fit text-xs text-zinc-200">
-            <FileCode className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="font-mono">{attachment.name}</span>
-            <span className="text-zinc-500 text-[10px]">({attachment.size})</span>
-            <button
-              onClick={() => setAttachment(null)}
-              className="ml-1 text-zinc-500 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+  const renderComposer = () => {
+    const hasDraft = Boolean(inputText.trim() || attachment);
 
-        {/* Textarea + Inline Action Row */}
-        <textarea
-          ref={textareaRef}
-          rows={1}
-          value={inputText}
-          onChange={handleTextareaChange}
-          onKeyDown={handleKeyDown}
-          placeholder={`Ask your Socratic tutor about ${initialTitle || courseTitle}...`}
-          className="font-chat w-full bg-transparent text-[15px] text-[#f4f4f5] placeholder:text-zinc-500 resize-none outline-none leading-relaxed tracking-[-0.008em] max-h-[160px]"
-        />
+    return (
+      <div className="w-full relative">
+        <div
+          onClick={() => textareaRef.current?.focus()}
+          className={`relative w-full rounded-[22px] bg-gradient-to-b from-[#17171D] to-[#101014] border backdrop-blur-xl transition-all duration-300 cursor-text overflow-hidden ${
+            isComposerFocused || hasDraft
+              ? "border-[#E6CAA4]/35 ring-[3px] ring-[#E6CAA4]/[0.07] shadow-[0_20px_54px_-16px_rgba(0,0,0,0.95),0_0_28px_-12px_rgba(230,202,164,0.2),inset_0_1px_0_rgba(230,202,164,0.14)]"
+              : "border-white/[0.11] hover:border-white/[0.19] shadow-[0_14px_38px_-14px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.07)]"
+          }`}
+        >
+          {/* Subtle Interactive Top Ambient Sheen */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-10 top-0 h-[1px] transition-opacity duration-300 bg-gradient-to-r from-transparent via-[#E6CAA4]/60 to-transparent ${
+              isComposerFocused || hasDraft ? "opacity-100" : "opacity-0"
+            }`}
+          />
 
-        <div className="flex items-center justify-between pt-2.5 mt-1.5 border-t border-white/[0.06]">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer flex items-center justify-center"
-              title="Attach code or files"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={handleFileSelect}
+          <div className="px-4 sm:px-5 pt-3.5 pb-2">
+            {/* Active Attachment Badge */}
+            <AnimatePresence>
+              {attachment && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                  transition={{ duration: 0.16 }}
+                  className="flex items-center gap-2 mb-2.5 px-3 py-1.5 rounded-xl bg-[#1C1C23] border border-white/[0.12] w-fit text-xs text-zinc-200"
+                >
+                  <FileCode className="w-3.5 h-3.5 text-[#E6CAA4]" />
+                  <span className="font-mono">{attachment.name}</span>
+                  <span className="text-zinc-500 text-[10px]">({attachment.size})</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAttachment(null);
+                    }}
+                    className="ml-1 text-zinc-500 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Auto-Resizing Prompt Input */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={inputText}
+              onFocus={() => setIsComposerFocused(true)}
+              onBlur={() => setIsComposerFocused(false)}
+              onChange={handleTextareaChange}
+              onKeyDown={handleKeyDown}
+              placeholder={`Ask your Socratic tutor about ${initialTitle || courseTitle}...`}
+              className="font-chat w-full bg-transparent text-[15px] text-[#f5f5f7] placeholder:text-zinc-500 resize-none outline-none leading-relaxed tracking-[-0.008em] max-h-[160px]"
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            {isGenerating ? (
-              <button
+          {/* Interactive Control Tray */}
+          <div className="flex items-center justify-between gap-3 px-3.5 sm:px-4 pb-3 pt-2 border-t border-white/[0.06]">
+            <div className="flex items-center gap-2">
+              <motion.button
                 type="button"
-                onClick={handleStopGeneration}
-                className="w-8 h-8 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-white flex items-center justify-center transition-all cursor-pointer"
-                title="Stop generating"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="h-8 px-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] hover:border-white/[0.16] text-zinc-300 hover:text-white text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Attach code or files"
               >
-                <Square className="w-3.5 h-3.5 fill-current" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleSendPrompt(inputText)}
-                disabled={!inputText.trim() && !attachment}
-                className="w-8 h-8 rounded-xl bg-white hover:bg-zinc-200 text-black disabled:bg-[#1c1c1f] disabled:text-zinc-600 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center transition-all cursor-pointer shadow-[0_2px_12px_rgba(255,255,255,0.16)]"
-                title="Send message"
-              >
-                <ArrowUp className="w-4 h-4 stroke-[2.2]" />
-              </button>
-            )}
+                <Paperclip className="w-3.5 h-3.5 text-zinc-400" />
+                <span className="hidden sm:inline">Attach</span>
+              </motion.button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                onChange={handleFileSelect}
+              />
+
+              <div className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-white/[0.025] border border-white/[0.05] text-[11px] text-zinc-400 select-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/85" />
+                <span>Socratic Dialogue</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <span className="hidden md:inline-block font-mono text-[10.5px] text-zinc-500 select-none">
+                {isGenerating ? "Streaming..." : hasDraft ? "Enter ↵ to send" : "Shift+Enter newline"}
+              </span>
+
+              <AnimatePresence mode="wait" initial={false}>
+                {isGenerating ? (
+                  <motion.button
+                    key="stop-btn"
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.94 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleStopGeneration();
+                    }}
+                    className="h-8 px-3.5 rounded-xl bg-white/[0.09] hover:bg-white/[0.15] border border-white/[0.16] text-zinc-100 text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    title="Stop generating"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-[3px] bg-rose-400 animate-pulse" />
+                    <span>Stop</span>
+                  </motion.button>
+                ) : hasDraft ? (
+                  <motion.button
+                    key="send-active-btn"
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    whileHover={{ scale: 1.04, y: -1 }}
+                    whileTap={{ scale: 0.94 }}
+                    transition={{ type: "spring", stiffness: 440, damping: 26 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSendPrompt(inputText);
+                    }}
+                    className="group/send h-8 px-3.5 rounded-xl bg-[#F6F3EC] hover:bg-white text-[#09090B] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-[0_8px_22px_-6px_rgba(255,255,255,0.38)]"
+                    title="Send message"
+                  >
+                    <span>Send</span>
+                    <ArrowUp className="w-3.5 h-3.5 stroke-[2.3] transition-transform duration-200 group-hover/send:-translate-y-0.5" />
+                  </motion.button>
+                ) : (
+                  <motion.button
+                    key="send-idle-btn"
+                    type="button"
+                    disabled
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    className="w-8 h-8 rounded-xl bg-white/[0.04] border border-white/[0.07] text-zinc-600 cursor-not-allowed flex items-center justify-center"
+                    title="Send message"
+                  >
+                    <ArrowUp className="w-4 h-4 stroke-[2]" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="w-full h-full min-h-0 overflow-hidden bg-[#030304] text-[#f4f4f5] flex flex-col items-center justify-center p-3 sm:p-5 md:p-6 font-chat selection:bg-white/20 selection:text-white relative">
@@ -469,12 +728,12 @@ export const AiChat9: React.FC<AiChat9Props> = ({
       {/* Expanded Bounded Rich-Black Chat Box */}
       <div className="relative z-10 w-full max-w-[1080px] h-full min-h-0 flex flex-col rounded-[22px] border border-white/[0.09] bg-[#09090b] shadow-[0_28px_90px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden">
         {/* Pinned Top Bar inside Box */}
-        <header className="w-full px-6 sm:px-8 py-3.5 border-b border-white/[0.07] bg-[#0c0c0e] flex items-center justify-between shrink-0">
+        <header className="w-full px-5 sm:px-7 py-3 border-b border-white/[0.06] bg-[#0B0B0E] flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {onExit && (
               <button
                 onClick={onExit}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.06] border border-white/[0.09] transition-colors cursor-pointer group shrink-0"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-medium text-zinc-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] transition-colors cursor-pointer group shrink-0"
                 title="Back to Course Overview"
               >
                 <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
@@ -482,22 +741,33 @@ export const AiChat9: React.FC<AiChat9Props> = ({
               </button>
             )}
 
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-zinc-600 font-light select-none">/</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)] shrink-0" />
-              <h2 className="font-chat text-[13.5px] font-medium text-[#f4f4f5] tracking-[-0.012em] truncate">
-                {initialTitle ? `${courseTitle} · ${initialTitle}` : courseTitle}
-              </h2>
-            </div>
+            <div className="h-4 w-px bg-white/[0.09] shrink-0 hidden sm:block" />
+
+            <h2 className="font-chat text-[13px] font-medium text-zinc-400 tracking-[-0.01em] truncate">
+              <span>{courseTitle}</span>
+              {initialTitle && initialTitle !== courseTitle ? (
+                <>
+                  <span className="text-zinc-600 mx-2 font-light">/</span>
+                  <span className="font-editorial italic text-[16px] font-normal text-[#FEF5E5] tracking-normal">
+                    {initialTitle}
+                  </span>
+                </>
+              ) : null}
+            </h2>
           </div>
 
           {messages.length > 0 && (
             <button
               onClick={() => {
+                clearThoughtTimers();
+                stopWordRevealTimer();
+                activeGenIdRef.current = null;
+                setIsGenerating(false);
+                setStreamingMessageId(null);
                 setMessages([]);
                 if (onNewChat) onNewChat();
               }}
-              className="text-xs font-medium text-zinc-400 hover:text-white flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+              className="h-8 px-3 rounded-xl text-xs font-medium text-zinc-400 hover:text-white inline-flex items-center gap-1.5 hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08] transition-all cursor-pointer shrink-0"
               title="Restart current chapter thread"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -522,11 +792,14 @@ export const AiChat9: React.FC<AiChat9Props> = ({
                 title="Click to cycle prompt"
               >
                 <h1
-                  className={`font-editorial text-3xl sm:text-4xl md:text-[42px] font-normal text-[#f5f5f5] tracking-[-0.02em] transition-all duration-300 leading-[1.2] ${
+                  className={`font-editorial text-3xl sm:text-4xl md:text-[42px] font-normal text-[#FEF5E5] tracking-[-0.02em] transition-all duration-300 leading-[1.2] ${
                     fadeState === "visible" ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
                   }`}
                 >
-                  {currentGreeting}
+                  {ROTATING_PROMPT_TEMPLATES[promptIndex]},{" "}
+                  <span className="italic font-['Cormorant_Garamond',Georgia,serif] font-semibold text-[#E6CAA4] tracking-normal">
+                    {resolvedFirstName}?
+                  </span>
                 </h1>
               </div>
             </div>
@@ -553,10 +826,32 @@ export const AiChat9: React.FC<AiChat9Props> = ({
                         <div className="whitespace-pre-wrap">{message.content}</div>
                       </div>
                     ) : (
-                      <div className="font-chat w-full px-1 pr-10 text-[15px] text-[#e4e4e7] leading-[1.75] tracking-[-0.009em] relative">
-                        <MarkdownRenderer content={message.content} />
-                        {streamingMessageId === message.id && (
-                          <span className="inline-block w-1.5 h-4 ml-1 align-middle bg-zinc-200 rounded-sm animate-pulse" />
+                      <div className="font-chat w-full px-1 pr-10 text-[16px] text-[#EAE7E0] leading-[1.72] tracking-[-0.004em] relative">
+                        {message.thought && (
+                          <div className={message.content ? "mb-3" : "py-0.5"}>
+                            <ThoughtLine
+                              working={message.thought.working}
+                              steps={message.thought.steps}
+                              label="Thinking…"
+                              doneLabel="Thought for"
+                              glyph="sparkle"
+                              color="#a1a1aa"
+                              glyphColor="#E6CAA4"
+                              fontSize={13.5}
+                              breathPeriod={1.6}
+                              breathDepth={0.45}
+                              settleDuration={350}
+                              settleBlur={2}
+                              collapsible={true}
+                              collapseOnSettle={true}
+                              showTimer={true}
+                            />
+                          </div>
+                        )}
+
+                        {message.content && <MarkdownRenderer content={message.content} />}
+                        {streamingMessageId === message.id && message.content && (
+                          <span className="inline-block w-1.5 h-4 ml-1 align-middle bg-[#E6CAA4] rounded-sm animate-pulse" />
                         )}
 
                         {message.content && (
@@ -582,11 +877,8 @@ export const AiChat9: React.FC<AiChat9Props> = ({
           )}
         </main>
 
-        {/* Contextual Action Banner when Checkpoint, Practical, or Next Chapter/Module is Unlocked */}
-        {progressionActionBanner}
-
-        {/* Pinned Bottom Composer Bar (Always visible & anchored inside the rich black box) */}
-        <footer className="w-full px-6 sm:px-8 py-4 border-t border-white/[0.07] bg-[#0b0b0d] shrink-0">
+        {/* Pinned Floating Bottom Composer Bar */}
+        <footer className="w-full px-6 sm:px-8 pt-2 pb-5 bg-gradient-to-t from-[#09090b] via-[#09090b]/95 to-transparent shrink-0">
           {renderComposer()}
         </footer>
       </div>
@@ -609,7 +901,7 @@ const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => {
   const parts = content.split(/(```[\s\S]*?```)/g);
 
   return (
-    <div className="space-y-3.5 font-chat font-normal">
+    <div className="space-y-3.5 font-chat-prose font-normal">
       {parts.map((part, idx) => {
         if (part.startsWith("```") && part.endsWith("```")) {
           const lines = part.slice(3, -3).trim().split("\n");
@@ -721,7 +1013,7 @@ const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => {
 
               // Standard editorial paragraph
               return (
-                <p key={lIdx} className="leading-[1.75] text-[#e4e4e7]">
+                <p key={lIdx} className="leading-[1.72] text-[#EAE7E0]">
                   {renderFormattedText(line)}
                 </p>
               );
@@ -746,7 +1038,7 @@ function renderFormattedText(text: string): React.ReactNode {
     }
     if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
       return (
-        <em key={i} className="italic text-zinc-200">
+        <em key={i} className="italic text-[#E6CAA4]">
           {token.slice(1, -1)}
         </em>
       );

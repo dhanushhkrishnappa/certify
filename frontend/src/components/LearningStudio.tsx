@@ -2,10 +2,8 @@ import React, { useState, useEffect, useCallback } from "react";
 import {
   CheckCircle2,
   Lock,
-  Sparkles,
   Code2,
   ArrowRight,
-  ChevronRight,
   Award,
 } from "lucide-react";
 import { AiChat9, type AIModel, type ReasoningEffort, type ChatMessage } from "./ai/AiChat9.js";
@@ -40,11 +38,11 @@ const COURSE_DISPLAY_NAMES: Record<string, string> = {
 const cleanTitle = (t?: string | null) => (t ? t.replace(/^\*+\s*/, "").trim() : "");
 
 const SECTION_SHORT_LABELS: Record<string, string> = {
-  CONCEPT_INTUITION: "S1 · Intuition",
-  TECHNICAL_MECHANICS: "S2 · Mechanics",
-  PITFALLS_AND_DEBUGGING: "S3 · Pitfalls",
-  CHAPTER_CHECKPOINT: "S4 · Checkpoint",
-  MODULE_PRACTICAL: "S5 · Practical Lab",
+  CONCEPT_INTUITION: "Intuition",
+  TECHNICAL_MECHANICS: "Mechanics",
+  PITFALLS_AND_DEBUGGING: "Pitfalls",
+  CHAPTER_CHECKPOINT: "Checkpoint",
+  MODULE_PRACTICAL: "Practical",
 };
 
 export const LearningStudio: React.FC<LearningStudioProps> = ({
@@ -141,12 +139,14 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
     };
   }, [courseSlug, initialChapterId, user?.id, refreshSessionAndProgression]);
 
-  const courseDisplayName =
+  const rawCourseTitle =
     sessionContext?.course?.title ||
     COURSE_DISPLAY_NAMES[courseSlug] ||
     courseSlug
       .replace(/-/g, " ")
       .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const courseDisplayName = rawCourseTitle.replace(/^CERTIFY\s*[–—-]\s*/i, "").trim();
 
   const currentChapterTitle =
     progressionSnapshot?.chapterTitle ||
@@ -384,35 +384,51 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
       moduleTitle,
       chapterOrder,
       chapterTitle,
+      chapterStatus,
       sections,
       activeSection,
       demonstratedCriteriaCount,
       totalCriteriaCount,
       checkpointUnlocked,
       practicalUnlocked,
+      practicalPassed,
+      practicalTaskId,
+      nextChapter,
     } = progressionSnapshot;
 
+    const canAdvanceNextChapter =
+      chapterStatus === "COMPLETED" &&
+      (!practicalTaskId || !practicalUnlocked || practicalPassed) &&
+      Boolean(nextChapter?.isUnlocked);
+
+    const canAdvanceSection =
+      Boolean(activeSection?.readyToAdvance) &&
+      (activeSection?.sequenceOrder ?? 0) < 3 &&
+      activeSection?.status !== "COMPLETED";
+
     return (
-      <div className="w-full px-6 sm:px-8 py-2.5 border-b border-white/[0.07] bg-[#0e0e11] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        {/* Left: Module & Chapter Badge + Section Stepper Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] text-[11px] font-mono text-zinc-300">
+      <div className="w-full px-5 sm:px-7 py-2 border-b border-white/[0.06] bg-[#0B0B0E] flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 shrink-0">
+        {/* Left: Coordinate Tag + Unified Segmented Stepper Rail */}
+        <div className="flex items-center gap-2.5 min-w-0 max-w-full overflow-x-auto [&::-webkit-scrollbar]:hidden">
+          <span
+            title={moduleTitle}
+            className="px-2 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] font-mono text-[10.5px] tracking-wider text-zinc-400 shrink-0"
+          >
             M{String(moduleOrder).padStart(2, "0")} · C{String(chapterOrder).padStart(2, "0")}
           </span>
-          <span className="text-xs text-zinc-400 hidden md:inline truncate max-w-[180px]" title={moduleTitle}>
-            {moduleTitle}
-          </span>
-          <ChevronRight className="w-3.5 h-3.5 text-zinc-600 hidden md:inline" />
 
-          {/* Section Stepper */}
-          <div className="flex items-center gap-1 flex-wrap">
+          <div className="inline-flex items-center p-0.5 rounded-xl bg-[#111116] border border-white/[0.07] shrink-0">
             {sections.map((sec) => {
               const isCurrent = activeSection?.id === sec.id;
               const isCompleted = sec.status === "COMPLETED";
               const isLocked = sec.status === "LOCKED";
               const shortLabel =
                 SECTION_SHORT_LABELS[sec.sectionType] ||
-                `S${sec.sequenceOrder} · ${sec.title.replace(/^\d+\.\s*/, "")}`;
+                sec.title.replace(/^\d+\.\s*/, "");
+
+              const isClickable =
+                (sec.sectionType === "CHAPTER_CHECKPOINT" && checkpointUnlocked) ||
+                (sec.sectionType === "MODULE_PRACTICAL" && practicalUnlocked);
 
               const handleStepClick = () => {
                 if (sec.sectionType === "CHAPTER_CHECKPOINT" && checkpointUnlocked) {
@@ -427,20 +443,20 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
                   key={sec.id}
                   type="button"
                   onClick={handleStepClick}
-                  disabled={
-                    isLocked &&
-                    !(sec.sectionType === "CHAPTER_CHECKPOINT" && checkpointUnlocked) &&
-                    !(sec.sectionType === "MODULE_PRACTICAL" && practicalUnlocked)
-                  }
+                  disabled={isLocked && !isClickable}
                   title={`${sec.title}: ${sec.objective}`}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
-                    isCompleted
-                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-pointer"
-                      : isCurrent
-                      ? "bg-violet-500/20 text-violet-200 border border-violet-400/50 shadow-[0_0_12px_rgba(139,92,246,0.2)]"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap ${
+                    isCurrent
+                      ? "bg-white/[0.09] text-[#FEF5E5] shadow-2xs"
+                      : isCompleted
+                      ? isClickable
+                        ? "text-zinc-300 hover:text-white hover:bg-white/[0.04] cursor-pointer"
+                        : "text-zinc-300 cursor-default"
                       : !isLocked
-                      ? "bg-white/[0.05] text-zinc-300 border border-white/[0.1] hover:bg-white/[0.09] cursor-pointer"
-                      : "bg-white/[0.02] text-zinc-600 border border-white/[0.04] cursor-not-allowed"
+                      ? isClickable
+                        ? "text-zinc-300 hover:text-white hover:bg-white/[0.04] cursor-pointer"
+                        : "text-zinc-400 cursor-default"
+                      : "text-zinc-600 cursor-not-allowed"
                   }`}
                 >
                   {isCompleted ? (
@@ -448,7 +464,11 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
                   ) : isLocked ? (
                     <Lock className="w-2.5 h-2.5 text-zinc-600 shrink-0" />
                   ) : (
-                    <span className="w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0" />
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        isCurrent ? "bg-[#E6CAA4]" : "bg-zinc-500"
+                      }`}
+                    />
                   )}
                   <span>{shortLabel}</span>
                 </button>
@@ -457,16 +477,22 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
           </div>
         </div>
 
-        {/* Right: Rubric Mastery Counter + Quick Checkpoint/Practical Triggers */}
-        <div className="flex items-center gap-2">
+        {/* Right: Clean Telemetry + Unified Action Pills */}
+        <div className="flex items-center gap-2 shrink-0">
           {totalCriteriaCount > 0 && (
             <div
-              className="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[11px] text-zinc-300 font-mono flex items-center gap-1.5"
+              className="h-7 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] font-mono text-[10.5px] text-zinc-400 tabular-nums inline-flex items-center gap-1.5"
               title={`Demonstrated ${demonstratedCriteriaCount} of ${totalCriteriaCount} rubric criteria for ${chapterTitle}`}
             >
-              <Sparkles className="w-3 h-3 text-violet-400" />
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  demonstratedCriteriaCount >= totalCriteriaCount
+                    ? "bg-emerald-400"
+                    : "bg-[#E6CAA4]"
+                }`}
+              />
               <span>
-                Rubrics: {demonstratedCriteriaCount}/{totalCriteriaCount}
+                Rubrics {demonstratedCriteriaCount}/{totalCriteriaCount}
               </span>
             </div>
           )}
@@ -475,27 +501,63 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
             <button
               type="button"
               onClick={() => setShowCheckpointModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 text-[11px] font-semibold transition-colors cursor-pointer"
+              className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Award className="w-3 h-3 text-violet-300" />
+              <Award className="w-3 h-3 text-[#E6CAA4]" />
               <span>
                 {progressionSnapshot.chapterStatus === "COMPLETED"
-                  ? "Review Checkpoint"
-                  : "Take Checkpoint"}
+                  ? "Review"
+                  : "Checkpoint"}
               </span>
             </button>
           )}
 
-          {practicalUnlocked && progressionSnapshot.practicalTaskId && (
+          {practicalUnlocked && practicalTaskId && (
             <button
               type="button"
               onClick={() => setShowPracticalModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold transition-colors cursor-pointer"
+              className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Code2 className="w-3 h-3 text-emerald-300" />
+              {practicalPassed ? (
+                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+              ) : (
+                <Code2 className="w-3 h-3 text-[#E6CAA4]" />
+              )}
+              <span>{practicalPassed ? "Practical Passed" : "Practical Lab"}</span>
+            </button>
+          )}
+
+          {canAdvanceSection && activeSection && (
+            <button
+              type="button"
+              onClick={handleAdvanceSection}
+              disabled={isAdvancing}
+              title={`Section objective satisfied for ${activeSection.title}`}
+              className="h-7 px-2.5 rounded-lg bg-[#E6CAA4]/15 hover:bg-[#E6CAA4]/25 border border-[#E6CAA4]/30 text-[#E6CAA4] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>Next Section</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
+
+          {canAdvanceNextChapter && nextChapter && (
+            <button
+              type="button"
+              onClick={handleAdvanceToNextChapter}
+              disabled={isAdvancing}
+              title={`${chapterTitle} complete! Move on to ${
+                nextChapter.isNextModule
+                  ? `Module ${nextChapter.moduleOrder}: ${nextChapter.title}`
+                  : nextChapter.title
+              }`}
+              className="group/next h-7 px-3 rounded-lg bg-[#F6F3EC] hover:bg-white text-[#09090B] text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap"
+            >
               <span>
-                {progressionSnapshot.practicalPassed ? "Practical Passed" : "Practical Lab"}
+                {nextChapter.isNextModule
+                  ? `Start Module ${nextChapter.moduleOrder}`
+                  : "Next Chapter"}
               </span>
+              <ArrowRight className="w-3 h-3 transition-transform duration-200 group-hover/next:translate-x-0.5" />
             </button>
           )}
         </div>
@@ -503,157 +565,23 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
     );
   };
 
-  /**
-   * Bottom Contextual Progression Action Banner right above the Composer
-   * Appears when:
-   * - A transition toast is active
-   * - Active section is ready to advance manually (S1->S2->S3)
-   * - S4 Chapter Checkpoint is unlocked and awaiting submission
-   * - S5 Module Practical is unlocked and awaiting completion
-   * - Chapter / Module is completed and Next Chapter / Next Module is unlocked!
-   */
-  const renderProgressionActionBanner = () => {
-    if (!progressionSnapshot) return null;
-
-    const {
-      chapterStatus,
-      chapterTitle,
-      activeSection,
-      checkpointUnlocked,
-      practicalUnlocked,
-      practicalPassed,
-      practicalTaskId,
-      nextChapter,
-    } = progressionSnapshot;
-
-    // 1. Next Chapter or Next Module is Unlocked and Current Chapter is Completed!
-    if (
-      chapterStatus === "COMPLETED" &&
-      (!practicalTaskId || !practicalUnlocked || practicalPassed) &&
-      nextChapter?.isUnlocked
-    ) {
-      return (
-        <div className="w-full px-6 sm:px-8 py-2.5 bg-emerald-500/10 border-t border-emerald-500/30 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 text-xs text-emerald-200">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              <strong>{chapterTitle}</strong> complete! Ready to move on to{" "}
-              <strong>
-                {nextChapter.isNextModule
-                  ? `Module ${nextChapter.moduleOrder}: ${nextChapter.title}`
-                  : nextChapter.title}
-              </strong>
-              .
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleAdvanceToNextChapter}
-            disabled={isAdvancing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 font-semibold text-xs transition-all cursor-pointer shrink-0 shadow-sm"
-          >
-            <span>
-              {nextChapter.isNextModule
-                ? `Start Module ${nextChapter.moduleOrder}`
-                : "Continue to Next Chapter"}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      );
-    }
-
-    // 2. Module Practical Task (S5) is Unlocked on the Final Chapter of the Module
-    if (chapterStatus === "COMPLETED" && practicalUnlocked && !practicalPassed && practicalTaskId) {
-      return (
-        <div className="w-full px-6 sm:px-8 py-2.5 bg-violet-500/12 border-t border-violet-500/30 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 text-xs text-violet-200">
-            <Code2 className="w-4 h-4 text-violet-400 shrink-0" />
-            <span>
-              <strong>Chapter Checkpoint Passed!</strong> Complete the{" "}
-              <strong>Module Practical Verification ({practicalTaskId})</strong> to unlock the next module.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowPracticalModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs transition-all cursor-pointer shrink-0"
-          >
-            <span>Launch Practical Lab</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      );
-    }
-
-    // 3. Chapter Conceptual Checkpoint (S4) is Unlocked
-    if (checkpointUnlocked && chapterStatus !== "COMPLETED") {
-      return (
-        <div className="w-full px-6 sm:px-8 py-2.5 bg-violet-500/12 border-t border-violet-500/30 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 text-xs text-violet-200">
-            <Award className="w-4 h-4 text-violet-400 shrink-0" />
-            <span>
-              All guided sections complete for <strong>{chapterTitle}</strong>! Take the{" "}
-              <strong>Conceptual Checkpoint</strong> to unlock the next stage.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowCheckpointModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs transition-all cursor-pointer shrink-0"
-          >
-            <span>Take Chapter Checkpoint</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      );
-    }
-
-    // 4. Current section is ready to advance manually or toast notification is active
-    if (
-      activeSection &&
-      activeSection.readyToAdvance &&
-      activeSection.sequenceOrder < 3 &&
-      activeSection.status !== "COMPLETED"
-    ) {
-      return (
-        <div className="w-full px-6 sm:px-8 py-2 bg-white/[0.03] border-t border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
-          <span className="text-xs text-zinc-300">
-            Section objective satisfied for <strong>{activeSection.title}</strong>.
-          </span>
-          <button
-            type="button"
-            onClick={handleAdvanceSection}
-            disabled={isAdvancing}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium cursor-pointer"
-          >
-            <span>Next Section</span>
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        </div>
-      );
-    }
-
-    if (transitionToast) {
-      return (
-        <div className="w-full px-6 sm:px-8 py-2 bg-emerald-500/10 border-t border-emerald-500/25 flex items-center justify-between text-xs text-emerald-200 shrink-0">
-          <span>{transitionToast}</span>
+  return (
+    <div className="w-full h-full min-h-0 overflow-hidden bg-[#030304] text-[#f5f5f7] flex flex-col relative">
+      {/* Unobtrusive Top-Right Floating Milestone Toast (Never attached to composer) */}
+      {transitionToast && (
+        <div className="fixed top-4 right-6 z-40 max-w-sm px-3.5 py-2 rounded-xl bg-[#111115]/95 backdrop-blur-md border border-emerald-500/35 shadow-[0_14px_34px_rgba(0,0,0,0.75)] flex items-center gap-2.5 text-xs text-emerald-200">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="leading-snug">{transitionToast}</span>
           <button
             type="button"
             onClick={() => setTransitionToast(null)}
-            className="text-emerald-300/70 hover:text-white text-[11px] cursor-pointer"
+            className="text-zinc-400 hover:text-white text-[11px] cursor-pointer shrink-0 ml-1"
           >
             Dismiss
           </button>
         </div>
-      );
-    }
+      )}
 
-    return null;
-  };
-
-  return (
-    <div className="w-full h-full min-h-0 overflow-hidden bg-[#030304] text-[#f5f5f7] flex flex-col">
       <AiChat9
         initialTitle={currentChapterTitle}
         courseTitle={courseDisplayName}
@@ -661,7 +589,6 @@ export const LearningStudio: React.FC<LearningStudioProps> = ({
         user={user}
         initialMessages={initialMessages}
         progressionBar={renderProgressionBar()}
-        progressionActionBanner={renderProgressionActionBanner()}
         onExit={handleExit}
         onNewChat={handleNewChat}
         onSendMessage={handleSendMessage}
